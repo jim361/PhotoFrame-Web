@@ -11,7 +11,7 @@
 </p>
 <p align="center"><strong>Tokyo on film</strong> &nbsp; / &nbsp; 雑誌の表紙・情報バー・縦帯</p>
 
-[スタート画面](docs/assets/readme/web-start.png) · [公開予定のサイト](https://jim361.github.io/PhotoFrame-Web/) · [レイアウト処理](src/frame-ui/solverCanvas.ts) · [ビルドと検証](docs/BUILD.md)
+**[ブラウザで編集](https://jim361.github.io/PhotoFrame-Web/)** · [オフライン HTML](https://github.com/jim361/PhotoFrame-Web/releases/download/release-1.0.0/PhotoFrame-Web-1.0.0.html) · [スタート画面](docs/assets/readme/web-start.png) · [レイアウト処理](src/frame-ui/solverCanvas.ts) · [ビルドと検証](docs/BUILD.md)
 
 ## 東京の作例から自分の写真へ
 
@@ -35,7 +35,7 @@
 - **端末内で処理** · 写真は外部に送信されません。ページを更新する前に書き出してください。
 - **ロゴの登録** · 使用権のある`メーカー名.png`を選択。オフライン版のロゴは現在のタブでのみ有効です。
 
-編集画面は韓国語です。トリミング、水平補正、フィルムスキャンの修復に対応した[Windows版PhotoFrame Studio](https://github.com/jim361/PhotoFrame-Studio)も公開準備中です。
+編集画面は韓国語です。[Windows版PhotoFrame Studio](https://github.com/jim361/PhotoFrame-Studio)では、トリミング、水平補正、フィルムスキャンの修復もできます。
 
 React · TypeScript · Canvas · [写真の出典とライセンス](THIRD_PARTY_NOTICES.md)
 

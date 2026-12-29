@@ -11,7 +11,7 @@
 </p>
 <p align="center"><strong>Tokyo on film</strong> &nbsp; / &nbsp; 잡지 표지 · 정보 바 · 세로 띠지</p>
 
-[시작 화면](docs/assets/readme/web-start.png) · [웹 공개 예정 주소](https://jim361.github.io/PhotoFrame-Web/) · [프레임 배치 코드](src/frame-ui/solverCanvas.ts) · [빌드와 검증](docs/BUILD.md)
+**[웹에서 바로 편집](https://jim361.github.io/PhotoFrame-Web/)** · [오프라인 HTML](https://github.com/jim361/PhotoFrame-Web/releases/download/release-1.0.0/PhotoFrame-Web-1.0.0.html) · [시작 화면](docs/assets/readme/web-start.png) · [프레임 배치 코드](src/frame-ui/solverCanvas.ts) · [빌드와 검증](docs/BUILD.md)
 
 ## 예시에서 내 사진으로
 
@@ -35,7 +35,7 @@
 - **기기 내 처리** · 사진은 전송되지 않으며 새로고침하면 사진과 편집 이력이 사라짐
 - **로고 추가** · 표시 → 글·로고에서 사용 권한이 있는 `제조사명.png` 선택
 
-크롭·수평 보정과 필름 스캔 복원 기능을 갖춘 [Windows용 PhotoFrame Studio](https://github.com/jim361/PhotoFrame-Studio)도 함께 공개할 예정입니다.
+[Windows용 PhotoFrame Studio](https://github.com/jim361/PhotoFrame-Studio)에서는 크롭·수평 보정과 필름 스캔 복원도 할 수 있습니다.
 
 React · TypeScript · Canvas · [사진 출처와 서드파티 고지](THIRD_PARTY_NOTICES.md)
 

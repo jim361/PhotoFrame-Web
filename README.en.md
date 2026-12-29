@@ -11,7 +11,7 @@ A browser editor for adding frames and camera details to photographs.
 </p>
 <p align="center"><strong>Tokyo on film</strong> &nbsp; / &nbsp; Magazine cover · Info bar · Vertical band</p>
 
-[Start screen](docs/assets/readme/web-start.png) · [Planned web address](https://jim361.github.io/PhotoFrame-Web/) · [Layout engine](src/frame-ui/solverCanvas.ts) · [Build and tests](docs/BUILD.md)
+**[Open editor](https://jim361.github.io/PhotoFrame-Web/)** · [Offline HTML](https://github.com/jim361/PhotoFrame-Web/releases/download/release-1.0.0/PhotoFrame-Web-1.0.0.html) · [Start screen](docs/assets/readme/web-start.png) · [Layout engine](src/frame-ui/solverCanvas.ts) · [Build and tests](docs/BUILD.md)
 
 ## From a Tokyo print to your own photo
 
@@ -35,7 +35,7 @@ A browser editor for adding frames and camera details to photographs.
 - **On-device processing** · Photos stay on your device. Export before reloading the tab to keep your work.
 - **Personal logos** · Add a `Manufacturer.png` you have permission to use. Offline HTML keeps logos only in the current tab.
 
-The editor UI is in Korean. The companion [PhotoFrame Studio for Windows](https://github.com/jim361/PhotoFrame-Studio) is being prepared for release with cropping, leveling and film scan restoration.
+The editor UI is in Korean. [PhotoFrame Studio for Windows](https://github.com/jim361/PhotoFrame-Studio) also supports cropping, leveling and film scan restoration.
 
 React · TypeScript · Canvas · [Image credits and notices](THIRD_PARTY_NOTICES.md)
 
