@@ -1,0 +1,62 @@
+.prints-dialog {
+  width: min(1340px, 94vw); height: min(970px, 92vh); max-height: 94vh; max-width: 96vw; padding: 0;
+  border: 1px solid var(--control-line); border-radius: 10px; overflow: hidden; background: var(--chrome);
+}
+.prints-dialog::backdrop { background: #000b; }
+.prints { display:grid; grid-template-columns:minmax(0, 1fr) clamp(322px,29%,390px); height:100%; }
+.prints figure {
+  margin:0; padding:clamp(18px,4vh,58px) 0 0; min-width:0; min-height:0; background:var(--surround);
+  display:grid; grid-template-columns:clamp(48px,6vw,92px) minmax(0,1fr) clamp(48px,6vw,92px);
+  grid-template-rows:minmax(0,1fr) clamp(46px,8vh,88px); justify-items:center; align-items:center;
+}
+.prints figure img { grid-area:1/2; max-width:100%; max-height:100%; box-shadow:0 6px 22px #0006; }
+.prints figure button { color:#aaa; width:40px; height:44px; }
+.prints figure button:hover { color:white; }
+.prints figcaption { grid-area:2/1/3/4; display:flex; align-items:center; gap:14px; font-size:13px; color:var(--paper); }
+.prints figcaption span { color:var(--muted); border-left:1px solid var(--control-line); padding-left:14px; }
+.prints b { font:12px Consolas,monospace; font-variant-numeric:tabular-nums; letter-spacing:.04em; color:var(--muted); }
+.prints aside {
+  min-height:0; padding:clamp(18px,4vh,44px) clamp(17px,2vw,34px) clamp(15px,3vh,32px);
+  border-left:1px solid var(--line); display:flex; flex-direction:column; overflow-y:auto; background:var(--chrome);
+}
+.prints-heading { display:flex; justify-content:space-between; align-items:center; }
+.prints h2 { font-size:clamp(23px,2.1vw,33px); letter-spacing:-.035em; font-weight:600; line-height:1.2; margin:0 0 6px; color:var(--paper); }
+.prints-heading span { color:var(--muted); font-size:13px; }
+.prints h3 { font-size:13px; margin:clamp(18px,4vh,40px) 0 10px; font-weight:600; }
+.prints-list { display:grid; grid-template-rows:repeat(5,minmax(58px,1fr)); gap:5px; flex:1; min-height:310px; max-height:565px; }
+.prints-list button { justify-content:start; gap:16px; padding:6px 15px 6px 6px; border:1px solid transparent; position:relative; text-align:left; }
+.prints-list img { height:100%; width:clamp(75px,6.5vw,102px); object-fit:cover; border-radius:3px; background:#191919; }
+.prints-list span { color:var(--paper); font-weight:600; font-size:14px; }
+.prints small { display:block; color:var(--muted); font-size:12px; font-weight:400; }
+.prints-list small { margin-top:4px; }
+.prints-list b { margin-left:auto; }
+.prints-list button[aria-pressed=true] { background:#38342f; border-color:var(--accent); }
+.prints-list button[aria-pressed=true] b { color:var(--accent); }
+.prints-actions { display:grid; gap:8px; margin-top:auto; padding-top:clamp(14px,3vh,34px); }
+.prints-actions button { min-height:40px; }
+.prints-actions small { font-size:11px; text-align:center; margin-top:4px; }
+@media (max-height:735px) {
+  .prints aside { padding-block:12px; }
+  .prints h3 { margin:12px 0 6px; }
+  .prints-actions { padding-top:12px; }
+  .prints-actions small { display:none; }
+}
+@media (max-width:1000px) { .examples-trigger span { display:none; } }
+@media (max-width:760px) {
+  .prints { grid-template-columns:100%; grid-template-rows:minmax(185px,1fr) auto; overflow:auto; }
+  .prints figure { grid-template-columns:42px minmax(0,1fr) 42px; padding-top:14px; grid-template-rows:minmax(0,1fr) 40px; }
+  .prints aside { padding:10px 12px; border:0; border-top:1px solid var(--line); overflow:visible; }
+  .prints h2 { font-size:18px; margin:0; }
+  .prints h3,.prints-list b,.prints-list span,.prints-actions small { display:none; }
+  .prints-list { display:flex; min-height:0; gap:4px; margin-top:10px; flex:auto; }
+  .prints-list button { flex:1; padding:3px; min-width:0; height:66px; }
+  .prints-list img { width:100%; min-width:0; }
+  .prints-actions { display:flex; padding-top:10px; }
+  .prints-actions .primary-button { flex:1; }
+}
+@media (max-width:490px) {
+  .topbar .help-trigger { display:none; }
+  .app .topbar .history { gap:0; }
+  .app .topbar { gap:3px; }
+  .topbar .history button { padding:0; min-width:24px; }
+}

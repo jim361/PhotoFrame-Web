@@ -1,0 +1,57 @@
+name: Web checks and Pages
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the tested build to PhotoFrame-Web on GitHub Pages
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.23.2'
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run check:release
+      - run: node tests/release.cjs
+      - name: Stage the static site
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'jim361/PhotoFrame-Web' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir site
+          cp -R dist/index.html dist/assets site/
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'jim361/PhotoFrame-Web' && github.ref == 'refs/heads/main'
+        with:
+          path: site
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'jim361/PhotoFrame-Web' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

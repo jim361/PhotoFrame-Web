@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.tsbuildinfo
+evidence/
+/src/frame-ui/brands/
+*.log
+.env*
+*.local

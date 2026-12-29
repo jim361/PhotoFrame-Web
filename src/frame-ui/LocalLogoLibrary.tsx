@@ -1,0 +1,67 @@
+import { useId, useRef, useState, useSyncExternalStore } from 'react';
+import { ChevronDown, Plus } from 'lucide-react';
+import { addLogos, logoSnapshot, removeLogo, subscribeLogos } from './localLogos.ts';
+import './local-logos.css';
+
+export { initLogos } from './localLogos.ts';
+
+export function LocalLogoLibrary() {
+  const { entries, busy, temporary, note } = useSyncExternalStore(subscribeLogos, logoSnapshot);
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const manage = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+
+  async function remove(index: number) {
+    await removeLogo(entries[index].brand.id);
+    const buttons = list.current?.querySelectorAll('button');
+    (buttons?.[index] ?? buttons?.[index - 1] ?? manage.current)?.focus();
+  }
+
+  return <div className="local-logos" role="group" aria-label="내 로고" data-logo-storage={temporary ? 'memory' : 'indexeddb'}
+    onKeyDown={event => {
+      if (open && event.key === 'Escape') {
+        event.preventDefault();
+        setOpen(false);
+        manage.current?.focus();
+      }
+    }}>
+    <div className="local-logos-actions">
+      <input ref={input} data-logo-input="" type="file" hidden multiple accept=".png,image/png"
+        aria-label="로고 PNG 파일" disabled={busy} onChange={event => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = '';
+          void addLogos(files);
+        }} />
+      <button type="button" className="frame-action" data-logo-add="" disabled={busy}
+        aria-describedby={id + '-help'} onClick={() => input.current?.click()}>
+        <Plus size={14} aria-hidden="true" />로고 추가
+      </button>
+      <button type="button" className="frame-action" ref={manage} data-logo-manage=""
+        aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        관리<span className="local-logos-count" aria-hidden="true">{entries.length}</span>
+        <ChevronDown size={13} aria-hidden="true" />
+      </button>
+    </div>
+    <p className="control-note" id={id + '-help'}>사용 권한이 있는 제조사명.png를 선택하세요.</p>
+    <div role="status" aria-atomic="true">
+      {temporary && <p className="frame-warning">이 탭에서만 사용합니다. 새로고침하면 변경 내용이 사라집니다.</p>}
+      {(busy || note) && <p className="control-note">{busy ? '로고 확인 중…' : note}</p>}
+    </div>
+    <div id={id} hidden={!open} className="local-logos-panel">
+      {entries.length ? <ul ref={list} aria-label="등록한 로고">
+        {entries.map(({ brand }, index) => <li key={brand.id}>
+          <img src={brand.url} alt="" width={38} height={26} />
+          <span dir="auto">{brand.label}</span>
+          <button type="button" data-logo-remove={brand.id} className="frame-action"
+            disabled={busy} aria-label={brand.label + ' 로고 삭제'} onClick={() => void remove(index)}>삭제</button>
+        </li>)}
+      </ul> : <p className="control-note">등록된 로고가 없습니다.</p>}
+      <p className="control-note">정지 PNG · 파일당 1 MiB · 최대 2,048 × 2,048px<br />
+        최대 32개 · 합계 4 MiB와 8,388,608픽셀 이내</p>
+      <p className="control-note">같은 이름으로 추가하면 기존 로고를 교체합니다.
+        {!temporary && ' 로고는 이 브라우저의 사이트 데이터에 저장됩니다.'}</p>
+    </div>
+  </div>;
+}

@@ -1,0 +1,29 @@
+{
+  "name": "photoframe-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node standalone.mjs",
+    "preview": "vite preview",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:browser": "node tests/release.cjs && node tests/browser.cjs && node tests/interaction.cjs && node tests/workspace.cjs && node tests/visual.cjs",
+    "check:release": "node tests/check-release.mjs"
+  },
+  "dependencies": {
+    "exifr": "7.1.3",
+    "fflate": "0.8.2",
+    "lucide-react": "^1.68.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.2.1",
+    "playwright-core": "1.56.1",
+    "typescript": "~5.9.0",
+    "vite": "^8.3.5"
+  }
+}

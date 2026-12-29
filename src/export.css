@@ -1,0 +1,211 @@
+/* Keep these rules local to the export dialog and shared proof viewer. */
+.web-dialog.export-dialog,
+.web-dialog.proof-zoom {
+  width: min(1080px, 100vw - 40px);
+  max-height: calc(100dvh - 40px);
+  padding: 0;
+  overflow: hidden;
+  box-shadow: 0 24px 64px #0006;
+}
+.web-dialog.export-dialog[open],
+.web-dialog.proof-zoom[open] { display: flex; flex-direction: column; }
+.web-dialog:is(.export-dialog, .proof-zoom) > header {
+  flex: none;
+  padding: 9px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.web-dialog:is(.export-dialog, .proof-zoom) > footer {
+  flex: none;
+  padding: 10px 20px;
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.web-dialog:is(.export-dialog, .proof-zoom) > footer button { flex: none; border-radius: var(--corner); }
+.export-body { overflow: auto; padding: 14px 20px; font-size: 12px; }
+.export-dialog fieldset { border: 0; min-width: 0; padding: 0; margin: 0; }
+.export-dialog .export-scopes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.export-scopes button {
+  min-height: 34px;
+  padding: 2px 5px 0;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-weight: 600;
+}
+.export-scopes button[aria-pressed=true] {
+  color: var(--paper);
+  background: var(--pressed);
+  border-bottom-color: var(--accent);
+}
+.export-scopes .export-clear { margin-left: auto; }
+.export-columns {
+  --column-height: clamp(320px, 100dvh - 290px, 440px);
+  display: grid;
+  grid-template-columns: 32.4% 36% minmax(0, 1fr);
+  margin-top: 16px;
+}
+.export-columns > .export-settings { padding-right: 16px; }
+.export-columns > .export-photos { padding: 0 16px; border-inline: 1px solid var(--line); }
+.export-preview { min-width: 0; padding-left: 16px; }
+.export-columns legend, .export-preview h3 {
+  padding: 0;
+  margin: 0 0 12px;
+  color: var(--paper);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+}
+.export-photos legend span { margin-left: 6px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.export-fields, .export-list, .export-previews { max-height: var(--column-height); overflow: auto; }
+.export-fields { display: grid; gap: 12px; color: var(--muted); }
+.export-fields > div:first-child, .export-fields label { font-weight: 600; }
+.export-fields .frame-segments { margin-top: 6px; }
+.export-fields .frame-segments button { flex: 1; }
+.export-fields select, .export-fields input:not([type=range]) {
+  display: block;
+  width: 100%;
+  padding: 0 8px;
+  margin-top: 6px;
+  min-height: 36px;
+  font-weight: 400;
+  color: var(--paper);
+  background: var(--well);
+  border: 1px solid var(--control-line);
+  border-radius: 4px;
+}
+.export-edge { display: flex; flex-wrap: wrap; gap: 8px; }
+.export-edge label:first-child { flex: 2 1 156px; }
+.export-edge label + label { flex: 1 1 78px; }
+.export-fields input[aria-invalid=true] { outline: 1px solid var(--accent); outline-offset: -1px; }
+.export-quality { display: grid; grid-template-columns: auto 1fr 34px; align-items: center; gap: 10px; min-height: 24px; }
+.export-quality span { color: var(--paper); text-align: right; }
+.export-fields p, .export-previews p { margin: 0; line-height: 1.65; overflow-wrap: anywhere; }
+.export-fields details p { margin-top: 8px; }
+.export-fields summary { font-weight: 600; line-height: 20px; }
+.export-fields summary:hover { color: var(--accent); }
+.export-presets { padding-top: 10px; border-top: 1px solid var(--line); }
+.export-presets > div { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.export-fields .export-presets input { margin: 0; }
+.export-presets button:first-child { flex: 1; padding: 6px; overflow-wrap: anywhere; }
+.export-presets button:last-child { flex: none; padding-inline: 9px; }
+.export-list label {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 18px 42px minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.export-list label:hover { background: var(--raised); }
+.export-list label:has(:checked) { background: var(--pressed); }
+.export-list input { width: 16px; height: 16px; margin: 0; }
+.export-list img { width: 42px; height: 30px; object-fit: contain; background: var(--surround); border-radius: 3px; }
+.export-name, .export-lines, .proof-name, .proof-zoom h2 {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.export-list small { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.export-list .frame-warning { grid-column: 2 / -1; overflow-wrap: anywhere; }
+.export-previews { color: var(--muted); text-align: center; }
+.export-previews > p:not(.export-lines) {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  height: clamp(160px, 30vh, 290px);
+  background: var(--surround);
+  border-radius: 8px;
+}
+.export-previews .proof-size { margin: 10px 0 5px; color: var(--paper); font-weight: 600; font-size: 13px; }
+.export-feedback { display: grid; flex: 1; min-width: 0; color: var(--muted); font-size: 12px; gap: 4px; }
+.export-feedback span { overflow-wrap: anywhere; max-height: 72px; overflow: auto; }
+.export-feedback progress { width: min(100%, 340px); }
+.export-dialog > footer .primary-button { min-width: 148px; }
+
+.proof-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(145px, 100%), 1fr));
+  align-items: start;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.proof-grid li { min-width: 0; }
+.proof-grid .proof-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  width: 100%;
+  padding: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--raised);
+  border: 1px solid var(--control-line);
+  color: var(--paper);
+}
+.proof-card:enabled:hover { border-color: var(--accent); }
+.proof-grid .proof-card:disabled { opacity: .8; }
+.proof-card:disabled .proof-image { color: var(--accent); cursor: default; }
+.proof-image {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  min-width: 0;
+  height: 104px;
+  padding: 6px;
+  background: var(--surround);
+  color: var(--muted);
+  cursor: zoom-in;
+}
+.proof-image img { width: 100%; height: 100%; object-fit: contain; }
+.proof-image small { font-size: 11px; max-height: 100%; overflow: auto; overflow-wrap: anywhere; }
+.proof-warning {
+  position: absolute;
+  bottom: 0;
+  inset-inline: 0;
+  padding: 4px;
+  background: #151515db;
+  color: var(--accent);
+}
+.proof-name { text-align: left; padding: 5px 7px; font-weight: 500; }
+.proof-grid[data-single] { grid-template-columns: minmax(0, 1fr); }
+.proof-grid[data-single] .proof-image { height: clamp(160px, 30vh, 290px); padding: 0; }
+.proof-grid[data-single] .proof-name { text-align: center; }
+.web-dialog.proof-zoom { width: min(1440px, 100vw - 40px); height: calc(100dvh - 40px); }
+.proof-zoom > header h2 { margin-right: auto; }
+.proof-zoom > header button { flex: none; }
+.proof-zoom [aria-pressed=true] { background: var(--pressed); border-color: var(--accent); color: var(--accent); }
+.proof-stage { flex: 1; min-height: 0; background: var(--surround); overflow: auto; overscroll-behavior: contain; }
+.proof-stage .proof-image { height: 100%; padding: 0; }
+.proof-stage .proof-image[data-full] { min-width: 100%; min-height: 100%; width: max-content; height: max-content; cursor: zoom-out; }
+.proof-stage .proof-image[data-full] img { height: auto; max-width: none; }
+.web-dialog.proof-zoom > footer { justify-content: center; gap: 20px; }
+
+@media (max-width: 1020px) {
+  .export-columns > .export-settings { padding-right: 10px; }
+  .export-columns > .export-photos { padding-inline: 10px; }
+  .export-preview { padding-left: 10px; }
+  .export-list { display: grid; align-content: start; }
+  .export-list label { grid-template-columns: 18px 42px minmax(0, 1fr); }
+  .export-list img, .export-list input { grid-row: 1 / 3; }
+  .export-list small { grid-column: 3; }
+  .export-previews .proof-grid:not([data-single]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 800px) {
+  .export-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .export-columns > .export-photos { border-right: 0; }
+  .export-preview { grid-column: 1 / -1; padding: 16px 0 0; }
+  .web-dialog.export-dialog > footer { flex-wrap: wrap; }
+  .export-feedback:not(:empty) { flex-basis: 100%; }
+}

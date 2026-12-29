@@ -1,0 +1,28 @@
+.studio-controls, .studio-controls details[open] {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.studio-controls details {
+  border-block-start: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+  padding-block-start: 8px;
+}
+.studio-controls details > summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.studio-slider { display: grid; gap: 4px; min-width: 0; }
+.studio-slider > div, .studio-color, .studio-color label, .studio-tones {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+  min-width: 0;
+}
+.studio-slider > div > span:last-child { display: flex; align-items: center; gap: 4px; }
+.studio-slider input[type=number] { max-width: 74px; text-align: right; }
+.studio-slider input[type=range], .studio-controls input[type=text] { width: 100%; min-width: 0; }
+.studio-color label { flex: 1; }
+.studio-color input[type=color] { cursor: pointer; width: 54px; height: 28px; padding: 2px; }
+.studio-color .frame-action { flex: none; width: auto; min-height: 28px; }
+.studio-tones button { flex: 1 1 0; height: 28px; min-width: 0; border-radius: 4px; border: 1px solid #8886; cursor: pointer; }
+.studio-tones button[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.studio-controls select { min-width: 0; max-width: 62%; }

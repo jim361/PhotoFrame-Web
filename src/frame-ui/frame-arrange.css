@@ -1,0 +1,33 @@
+.frame-arrange {
+  display: grid;
+  gap: 6px;
+}
+
+.frame-arrange > label,
+.frame-arrange-basis {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+}
+
+.frame-arrange select {
+  min-height: 30px;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.frame-arrange-align,
+.frame-arrange-distribute {
+  display: grid;
+  gap: 4px;
+}
+
+.frame-arrange-align { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.frame-arrange-distribute { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.frame-arrange button { min-width: 0; padding-inline: 4px; }
+.frame-arrange-condition { margin: 0; }
+.frame-size-fit .control-note { margin: 4px 0 0; }
