@@ -3,7 +3,7 @@ import { loadImage, renderFrame } from './editor';
 import type { PreviewSource } from './photos';
 import type { FramePreviewCapture } from './frame-ui/previewCapture';
 
-type Result = { photo: PreviewSource; logoRevision: number; capture: FramePreviewCapture; warnings: string[]; geometry?: Awaited<ReturnType<typeof renderFrame>>['geometry'] };
+type Result = { photo: PreviewSource; raster?: { width:number; height:number }; logoRevision: number; capture: FramePreviewCapture; warnings: string[]; geometry?: Awaited<ReturnType<typeof renderFrame>>['geometry'] };
 
 export function usePreview(photo: PreviewSource, logoRevision: number) {
   const source = useRef<HTMLCanvasElement>(null);
@@ -30,7 +30,7 @@ export function usePreview(photo: PreviewSource, logoRevision: number) {
         slot.replaceChildren(canvas);
         source.current = canvas;
         if (previous) previous.width = previous.height = 0;
-        setResult({ photo, logoRevision, capture, warnings, geometry });
+        setResult({ photo, logoRevision, capture, warnings, geometry, raster: { width:canvas.width, height:canvas.height } });
       }).catch(fail);
     });
     image.catch(fail);

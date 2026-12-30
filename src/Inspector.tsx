@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import type { ComponentProps, KeyboardEvent } from 'react';
+import type { ComponentProps, CSSProperties, KeyboardEvent } from 'react';
 import { Frame, Move, Proportions, Type } from 'lucide-react';
 import { FrameControls } from './FrameControls';
 import type { FrameView } from './frame-ui/DesignControls';
@@ -36,7 +36,8 @@ export function Inspector({ view, setView, ...props }: ComponentProps<typeof Fra
     document.getElementById('tab-' + sections[next].key)?.focus();
   }
   return <aside className="controls-panel" aria-label="프레임 편집">
-    <div className="editor-tabs" role="tablist" aria-label="편집 도구" aria-orientation="vertical">
+    <div className="editor-tabs" role="tablist" aria-label="편집 도구" aria-orientation="vertical"
+      style={{ '--tab-index': index } as CSSProperties}>
       {sections.map(({key,label,title,text,Icon}, i) => <button key={key} id={'tab-'+key} role="tab" aria-controls="panel" aria-label={label} title={title}
         aria-selected={active === key} tabIndex={active === key ? 0 : -1} onKeyDown={e => navigate(e,i)}
         onClick={() => choose(i)}><Icon size={18} aria-hidden="true"/><span>{text}</span></button>)}

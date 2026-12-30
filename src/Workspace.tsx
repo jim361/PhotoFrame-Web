@@ -40,8 +40,15 @@ export function Workspace({ logoRevision, photo, view, setView, update, openExpo
   const [before, setBefore] = useState(false);
   const [pixel, setPixel] = useState(false);
   const [inside, setInside] = useState(false);
-  const captureOpen = view === 'capture';
-  const [footerOpen,setFooterOpen] = useState(captureOpen);
+  const [footerOpen, setFooterOpen] = useState(() => {
+    try { return localStorage.getItem('photoframe-web-footer-expanded') === 'on'; }
+    catch { return false; }
+  });
+  function toggleFooter() {
+    setFooterOpen(!footerOpen);
+    try { localStorage.setItem('photoframe-web-footer-expanded', footerOpen ? 'off' : 'on'); }
+    catch { /* Keep the toggle usable when browser storage is disabled. */ }
+  }
   const previousView = useRef<FrameView>('content');
   const [zoom, setZoom] = useState(1);
   const latestZoom = useRef(1);
@@ -124,7 +131,6 @@ export function Workspace({ logoRevision, photo, view, setView, update, openExpo
     return () => { observer.disconnect(); media.removeEventListener('change',dpi); };
   }, []);
   useEffect(() => { fitPhoto(); setBefore(false); }, [photo.edit.frame,photo.src]);
-  useEffect(() => { setFooterOpen(captureOpen); }, [captureOpen]);
   useEffect(() => { if(!output || (fresh && geometry && !frameMatteBounds(geometry)))setInside(false); }, [output,fresh,geometry]);
   useLayoutEffect(() => {
     const box = viewport.current!, at = anchor.current;
@@ -200,7 +206,7 @@ export function Workspace({ logoRevision, photo, view, setView, update, openExpo
               position:'absolute',left:-width*cropped.x/cropped.width,top:-height*cropped.y/cropped.height,
               width:width*geometry.width/cropped.width,height:height*geometry.height/cropped.height,
             } : undefined}>
-              <div className="render" ref={host}/>{!original && showPlacement && overlay}
+              <div className="render" ref={host}/>{!original && showPlacement && !locked && overlay()}
               {selectPhoto && !showPlacement && <div className="photo-invite" style={invite}>
                 <button className="primary-button" onClick={selectPhoto} disabled={locked}><ImagePlus size={18}/>내 사진 선택</button>
                 <span>JPG·PNG 파일을 여기에 놓으세요</span>
@@ -214,7 +220,8 @@ export function Workspace({ logoRevision, photo, view, setView, update, openExpo
         ? '1:1 · 사진만 · '+photo.width+' × '+photo.height : '원본 보기 · 프레임 숨김'}</span>}
       {(pixel || zoom > 1) && <span className="stage-corner">{pixel
         ? '원배율 고정 · 드래그·방향키로 이동 · Esc 맞춤' : '드래그로 이동 · 두 번 클릭해 맞춤'}</span>}
-      {footerOpen && footer && <PreviewFrameDetail id="footer-detail" source={source} frame={geometry} footer={footer} fittedWidth={w*fit}/>}
+      {footerOpen && footer && <PreviewFrameDetail id="footer-detail" source={source} frame={geometry} footer={footer}
+        raster={result?.raster} overlay={showPlacement && !locked ? overlay : undefined}/>}
       {!fresh && !original && <div role="status" className="pending-render"><LoaderCircle size={17} className="spin"/>미리보기 준비 중</div>}
       {fresh && message && !original && <div className="preview-notice" role="alert">{message}</div>}
       <div className="tools">
@@ -222,7 +229,7 @@ export function Workspace({ logoRevision, photo, view, setView, update, openExpo
         <button aria-label={editing ? '배치 완료' : '위치 편집'} title={editing?'배치 완료':'글·로고 배치'} aria-pressed={editing} disabled={photo.edit.frame === 'none'}
           onClick={editing ? finishPlacement : () => changeView('placement')}><Move/><span>{editing ? '배치 완료' : '글·로고 배치'}</span></button>
         {footer && <button className="preview-frame-detail-toggle" aria-label={footerOpen?'하단 닫기':'하단 확대'} aria-pressed={footerOpen} aria-controls={footerOpen?'footer-detail':undefined} title={footerOpen?'하단 닫기':'하단 확대'}
-          onClick={()=>setFooterOpen(!footerOpen)}><PanelBottom/><span>{footerOpen?'하단 닫기':'하단 확대'}</span></button>}
+          onClick={toggleFooter}><PanelBottom/><span>{footerOpen?'하단 닫기':'하단 확대'}</span></button>}
         {matte && <div className="preview-frame-views" role="group" aria-label="출력 매트 미리보기">
           <button aria-pressed={!inside} onClick={()=>{setInside(false);fitPhoto();}}>전체 보기</button>
           <button aria-pressed={inside} onClick={()=>{setInside(true);fitPhoto();}}>출력 영역</button>

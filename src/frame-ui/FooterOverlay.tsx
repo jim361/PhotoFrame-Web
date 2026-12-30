@@ -23,8 +23,8 @@ function guideSpan(bounds: FooterRect, photo: FooterRect | undefined, axis: 'x' 
   return axis === 'x' ? { left: `${start * 100}%`, width: length } : { top: `${start * 100}%`, height: length };
 }
 
-export function FooterOverlay({ preview, editing = true, showGuides, moveGroup, selected, select, move }: {
-  preview?: FooterPreview; editing?: boolean; showGuides: boolean; moveGroup: readonly FooterElement[]; selected?: FooterElement; select: (id: FooterElement) => void;
+export function FooterOverlay({ preview, crop, editing = true, showGuides, moveGroup, selected, select, move }: {
+  preview?: FooterPreview; crop?: FooterRect; editing?: boolean; showGuides: boolean; moveGroup: readonly FooterElement[]; selected?: FooterElement; select: (id: FooterElement) => void;
   move: (positions: FooterPositions) => void;
 }) {
   const view = useRef<HTMLDivElement>(null);
@@ -104,10 +104,15 @@ export function FooterOverlay({ preview, editing = true, showGuides, moveGroup, 
   }
 
   // The focused button retains its DOM identity while the new capture is pending.
-  const elements = preview?.elements ?? (keyboard.current ? [keyboard.current.element] : []);
+  const candidates = preview?.elements ?? (keyboard.current ? [keyboard.current.element] : []);
+  const elements = crop ? candidates.filter(({ box }) => box.x < crop.x + crop.width && box.x + box.width > crop.x
+    && box.y < crop.y + crop.height && box.y + box.height > crop.y) : candidates;
+  // Project the whole frame behind the crop. Pointer deltas, snapping and groups stay in frame space.
+  const projection = crop && rectStyle({ x: -crop.x / crop.width, y: -crop.y / crop.height,
+    width: 1 / crop.width, height: 1 / crop.height });
   if (!elements.length && !(showGuides && (region || photoBounds))) return null;
-  return <div ref={view} className="frame-footer-overlay" data-editing={editing} role="group" aria-label="프레임 요소 배치"
-    style={preview ? undefined : { opacity: 0 }}>
+  return <div ref={view} className="frame-footer-overlay" data-editing={editing} role="group"
+    aria-label={crop ? '하단 확대 요소 배치' : '프레임 요소 배치'} style={preview ? projection : { ...projection, opacity: 0 }}>
     {showGuides && guideBounds && <div className="frame-footer-reference" style={rectStyle(guideBounds)} aria-hidden="true" />}
     {editing && selection?.isCaptureBlock && preview?.captureBlockBounds && <div className="frame-capture-bounds"
       style={rectStyle({ ...preview.captureBlockBounds, x: preview.captureBlockBounds.x + (mark?.dx ?? 0),
@@ -115,7 +120,7 @@ export function FooterOverlay({ preview, editing = true, showGuides, moveGroup, 
     {showGuides && separatePhoto && <div className="frame-footer-reference" data-guide="photo" style={rectStyle(photoBounds)} aria-hidden="true" />}
     {elements.map(element => <button key={element.id} type="button" className="frame-footer-hit"
       data-frame-element={element.id} style={{ ...rectStyle(element.box), pointerEvents: preview ? undefined : 'none' }}
-      tabIndex={preview ? undefined : -1} onBlur={() => { keyboard.current = undefined; }}
+      tabIndex={preview && !crop ? undefined : -1} onBlur={() => { keyboard.current = undefined; }}
       aria-pressed={element.id === selected || (!!moving && moving.includes(element))}
       aria-label={element.text ? `${footerElementLabels[element.id]} · ${element.text}` : footerElementLabels[element.id]}
       onClick={() => select(element.id)} onDoubleClick={event => event.stopPropagation()} onKeyDown={event => nudge(event, element)}

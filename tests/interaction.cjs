@@ -61,7 +61,11 @@ async function run() {
     await tab('배치').press('Home');
     assert.equal(await tab('프레임').getAttribute('aria-selected'),'true');
     const transition = () => page.locator('.editor-tabs [aria-selected=true]').evaluate(el=>getComputedStyle(el).transitionDuration.split(',')[0]);
-    assert.equal(await page.locator('.editor-tabs').evaluate(el=>getComputedStyle(el,'::after').content),'none');
+    const railMotion = () => page.locator('.editor-tabs').evaluate(el=>[
+      getComputedStyle(el,'::after').transitionDuration.split(',')[0],
+      getComputedStyle(el.querySelector('[aria-selected=true] svg')).animationName,
+    ]);
+    assert.deepEqual(await railMotion(),['0.31s','tool-zoom']);
     assert.equal(await transition(),'0.12s');
     await page.getByText('새로고침하면 사진과 편집 이력이 사라집니다.').waitFor();
     await tab('표시 내용').click();
@@ -161,6 +165,7 @@ async function run() {
     assert.equal(await loader.count(),0);
     await btn('ok.jpg').waitFor();
     assert.equal(await transition(),'0s');
+    assert.deepEqual(await railMotion(),['0s','none']);
     await btn('알림 닫기').click();
     await tab('출력').click();
     await btn('내보내기').click();

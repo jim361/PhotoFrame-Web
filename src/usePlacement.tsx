@@ -8,7 +8,7 @@ import { FooterStyleControls } from './frame-ui/FooterStyleControls';
 import { PaletteControls } from './frame-ui/PaletteControls';
 import { studioOptions, studioPatch } from './frame-ui/studio.ts';
 import { FooterOverlay } from './frame-ui/FooterOverlay';
-import { footerSelectionGroup, slotRole } from './frame-ui/footerSnap';
+import { footerSelectionGroup, slotRole, type FooterRect } from './frame-ui/footerSnap';
 import { useState } from 'react';
 import type { PreviewSource } from './photos';
 import type { FramePreviewCapture } from './frame-ui/previewCapture';
@@ -131,7 +131,7 @@ export function usePlacement(photo: PreviewSource, updateFrame: (patch: Partial<
       updateFrame({ frameDesign: Object.keys(design).length ? design : undefined });
     }
   }
-  const overlay = editing && <FooterOverlay preview={placementPreview} selected={footerSelection}
+  const overlay = (crop?: FooterRect) => editing && <FooterOverlay crop={crop} preview={frameCapture?.footerLayout} selected={footerSelection}
     moveGroup={moveGroup} select={setSelected} showGuides={footerGuides} move={moveFooterBlocks} />;
   const inspector = editing && <FooterStyleControls custom={hasCustomPlacement}
           showGuides={footerGuides} setShowGuides={showFooterGuides}
