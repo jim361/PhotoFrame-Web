@@ -37,7 +37,6 @@
 .frame-workspace button.frame-action, .frame-workspace select, .frame-workspace .caption-label input { border-radius: var(--corner); }
 .frame-workspace button.frame-action { border-color: var(--control-line); }
 .frame-workspace .frame-type-size label, .frame-workspace .slider-heading { font-size: 12px; }
-.frame-workspace .frame-content-position > button + button { margin-left: 6px; }
 .app .frame-workspace :is(.frame-design-section, .frame-style-library) > summary { color: var(--muted); font-weight: 500; }
 .app .frame-workspace :is(.frame-design-section, .frame-style-library) > summary:hover { color: var(--paper); }
 .frame-workspace .frame-surface-summary { padding-block: 0; margin-block: 8px 0; }
@@ -55,7 +54,6 @@
 .frame-workspace .control-note {
   word-break: keep-all; overflow-wrap: anywhere; text-wrap: pretty;
 }
-.frame-workspace .frame-more-formatting { width: 100%; margin-top: 6px; }
 .frame-workspace .caption-label input { color: var(--paper); border: 1px solid var(--field-line); border-bottom-color: var(--field-base); background: var(--well); }
 .frame-workspace .caption-label input::placeholder { color: #a1a8b2; }
 .frame-workspace summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
@@ -123,9 +121,22 @@
 .capture-apply > button small { font-size: 11px; color: var(--muted); font-weight: 400; }
 .capture-apply > button:enabled:hover { background: var(--raised); }
 .frame-workspace .capture-inspector .frame-style-library { margin: 0; }
+.capture-inspector .frame-style-save { margin:6px 0 4px; }
+.capture-inspector .frame-style-save .caption-label { display:grid; gap:5px; min-width:0; }
+.capture-inspector .frame-style-save input { width:100%; }
+.capture-inspector .frame-style-library .control-note { overflow-wrap:anywhere; }
+.capture-inspector .frame-style-library .frame-metadata-actions { margin-block:6px; }
 .frame-workspace .capture-inspector .frame-design-section { border-top: 0; }
 .frame-workspace .capture-inspector .frame-design-section summary { padding-block: 6px; font-size: 12px; min-height: 30px; }
 .frame-workspace .capture-inspector .context-help { margin-top: 0; }
+.frame-workspace .film-code .frame-roll-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.frame-workspace .film-code .caption-label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.frame-workspace .film-code .frame-design-label { display: grid; grid-column: 1/-1; grid-template-columns: 84px minmax(0, 1fr); align-items: center; }
+.app .content-inspector .frame-caption-section { margin-block: 4px; }
+.common-format .frame-caption-format { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.common-format .caption-alignment { display: flex; align-items: center; gap: 12px; flex: 1; }
+.common-format .caption-alignment [role=group] { display: flex; }
+.common-format .frame-caption-format > :is(.context-help, .frame-type-size) { flex-basis: 100%; }
 /* Controls added for the final steps of framing. Keep panel and canvas geometry unchanged. */
 .app .frame-workspace :is(.content-inspector, .frame-output-controls) h3:not(.sr-only), .export-frame-previews h3 {
   display: block; margin: 0 0 8px; font-weight: 600; color: var(--paper); font-size: 14px; line-height: 20px;
@@ -152,33 +163,26 @@
   min-height: 36px; font-size: 13px; font-weight: 400; padding-inline: 8px; color: var(--paper);
   background: var(--well); border: 1px solid var(--control-line); border-radius: 4px;
 }
-.app .content-inspector[data-moving=false] :is(.content-format, .frame-content-position),
+.app .content-inspector .content-format,
 .app .frame-output-controls :is(.matte-choice,.output-next) {
   margin-block: 8px 0; padding-top: 12px; border-top: 1px solid var(--line);
 }
 .app .content-inspector .content-format > .frame-panel-section { padding: 0; margin: 8px 0 0; border: none; }
 .app .content-inspector .frame-inline { grid-template-columns: 84px minmax(0,1fr); }
-.app .content-inspector .content-format > .frame-type-size {
+.app .content-inspector .frame-type-size {
   display: grid; grid-template-columns: 84px minmax(0,1fr) 72px; align-items: center; gap: 4px; position: relative;
 }
-.content-format > .frame-type-size label { grid-column: 1/-1; grid-row: 1; }
-.content-format > .frame-type-size input[type=range] { grid-column: 2; grid-row: 1; margin: 0; }
-.content-format > .frame-type-size input[type=number] {
+.content-inspector .frame-type-size label { grid-column: 1/-1; grid-row: 1; }
+.content-inspector .frame-type-size input[type=range] { grid-column: 2; grid-row: 1; margin: 0; }
+.content-inspector .frame-type-size input[type=number] {
   width: 44px; padding: 4px; min-height: 28px; border-radius: 6px; background: var(--well);
   border-color: var(--control-line); font-variant-numeric: tabular-nums; text-align: center;
 }
-.app .content-inspector[data-moving=false] .frame-content-position > button {
-  min-height: 32px; padding: 0 14px; font-size: 13px; font-weight: 500;
-}
-.app .content-inspector .position-start { background: var(--raised); color: var(--paper); }
-.app .content-inspector[data-moving=false] .frame-content-position > .layout-switch {
-  background: transparent; border-color: transparent; color: var(--muted);
-}
-.app .content-inspector[data-moving=false] .frame-content-position > .layout-switch:hover { color: var(--paper); background: var(--raised); }
-.app .content-inspector .frame-surface-summary { margin-top: 0; }
+.placement-empty { display: flex; gap: 6px; flex-wrap: wrap; }
+.placement-empty p { width: 100%; margin: 0 0 6px; line-height: 1.6; word-break: keep-all; color: var(--muted); }
+.app .content-inspector .frame-surface-summary { margin-top: 8px; border-top: 1px solid var(--line); }
 .app .content-inspector .frame-surface-summary > summary { color: var(--paper); }
-.app .content-inspector .frame-content-position > .frame-design-section { margin-top: 3px; }
-.app .content-inspector .frame-content-position:has(.layout-switch) > .frame-design-section { margin-top: 4px; }
+.placement-inspector .frame-content-position > .frame-design-section { margin-top: 4px; }
 
 /* Use the aspect of each preset as its icon, without replacing the button label. */
 .app .print-overview {

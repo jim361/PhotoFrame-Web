@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { loadImage, renderFrame } from './editor';
-import type { Photo } from './photos';
+import type { PreviewSource } from './photos';
 import type { FramePreviewCapture } from './frame-ui/previewCapture';
 
-type Result = { photo: Photo; logoRevision: number; capture: FramePreviewCapture; warnings: string[]; geometry?: Awaited<ReturnType<typeof renderFrame>>['geometry'] };
+type Result = { photo: PreviewSource; logoRevision: number; capture: FramePreviewCapture; warnings: string[]; geometry?: Awaited<ReturnType<typeof renderFrame>>['geometry'] };
 
-export function usePreview(photo: Photo, logoRevision: number) {
+export function usePreview(photo: PreviewSource, logoRevision: number) {
   const source = useRef<HTMLCanvasElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const [result, setResult] = useState<Result>();

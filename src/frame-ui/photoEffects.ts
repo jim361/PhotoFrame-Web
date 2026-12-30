@@ -253,7 +253,7 @@ export function paintBackdrop(ctx: Context, backdrop?: Backdrop) {
   const bitmap = new OffscreenCanvas(pixels.width, pixels.height);
   try {
     const temp = bitmap.getContext('2d');
-    if (!temp) throw new Error('인화 배경을 만들 수 없습니다.');
+    if (!temp) throw new Error('출력 배경을 만들 수 없습니다.');
     const image = temp.createImageData(pixels.width, pixels.height);
     image.data.set(pixels.data);
     temp.putImageData(image, 0, 0);

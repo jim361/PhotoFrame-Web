@@ -106,8 +106,8 @@ export async function mergeLogos(current: readonly Entry[], files: readonly File
     if (!(file instanceof File) || !/\.png$/i.test(file.name)) { reason = invalid; continue; }
     const stem = file.name.slice(0, -4).normalize('NFC');
     const id = logoId(stem);
-    if (!id || stem.length > 64) { reason = '제조사 이름은 한글·영문·숫자로 시작하는 64자 이내로 입력하세요.'; continue; }
-    if (accepted.has(id)) { reason = '같은 제조사의 로고는 하나만 추가됩니다.'; continue; }
+    if (!id || stem.length > 64) { reason = '파일 이름은 한글·영문·숫자로 시작하는 64자 이내로 입력하세요.'; continue; }
+    if (accepted.has(id)) { reason = '같은 이름의 로고는 하나만 추가됩니다.'; continue; }
     if (!file.size || file.size > maxBytes) { reason = '파일당 1 MiB 이하의 PNG를 선택하세요.'; continue; }
     const previous = next.get(id);
     const total = bytes - (previous?.file.size ?? 0) + file.size;

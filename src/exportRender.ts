@@ -52,7 +52,7 @@ export async function measureOutput(photo: Photo, maxEdge: number | undefined, s
   if (sheet?.mode === 'print') {
     const pixels = frameOutputPixels(sheet);
     if (size.width < pixels.width || size.height < pixels.height)
-      throw new Error('바깥 여백을 더하면 지정한 인쇄 크기가 줄어듭니다. 긴 변을 늘리거나 현재 프레임 비율을 선택하세요.');
+      throw new Error('바깥 여백을 더하면 지정한 출력 크기가 줄어듭니다. 긴 변을 늘리거나 현재 프레임 비율을 선택하세요.');
   }
   return { width: size.width, height: size.height, warning: plan?.solver?.warnings.join(' ') ?? '' };
 }

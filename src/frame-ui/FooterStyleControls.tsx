@@ -66,6 +66,27 @@ export function FooterStyleControls({ custom, measuring, showGuides, setShowGuid
         className="frame-action" aria-pressed={selected === element}
         onClick={() => select(element)}>{element === 'caption' ? '문구 선택' : element === 'logo' ? '로고 선택' : footerElementLabels[element]}</button>)}
     </div>}
+    <details className="frame-position-details" open={!!selected}>
+      <summary>{palette ? '팔레트 위치' : '위치·함께 이동'}</summary>
+      {selected && position && <div className="frame-footer-position" aria-busy={measuring}>
+        <label>가로 위치 <FramePercentInput key={selected + '-x'} label={palette ? '팔레트 가로 위치' : '선택한 요소 가로 위치'}
+          value={position.x * 100} readOnly={measuring} disabled={canMove?.x === false} onCommit={value => setPosition('x', value)} />%</label>
+        <label>세로 위치 <FramePercentInput key={selected + '-y'} label={palette ? '팔레트 세로 위치' : '선택한 요소 세로 위치'}
+          value={position.y * 100} readOnly={measuring} disabled={canMove?.y === false} onCommit={value => setPosition('y', value)} />%</label>
+      </div>}
+      {palette && position && <p className="control-note">이동 범위의 왼쪽·위쪽 끝이 0%, 오른쪽·아래쪽 끝이 100%입니다.</p>}
+      {selected && canMove && !canMove.x && !canMove.y && <p className="control-note">선택한 요소가 이동 영역 양쪽 끝에 닿아 있습니다.</p>}
+      {arrangeTools}
+      {autoPlaced && <p className="control-note">로고나 글자를 옮기면 촬영 정보 블록 전체가 함께 이동합니다.</p>}
+      {!!shortcuts.length && !palette && !autoPlaced && <div className="frame-footer-group" role="group" aria-label="함께 이동할 요소">
+        <span aria-live="polite">{moveGroup.length
+          ? `이동 묶음 · ${moveGroup.map(id => footerElementLabels[id]).join(' + ')}` : '개별 이동'}</span>
+        {toggleGroupMember && <button type="button" className="frame-action" onClick={toggleGroupMember}>
+          {grouped ? '이동 묶음에서 빼기' : '함께 이동할 묶음에 추가'}</button>}
+        {!!moveGroup.length && <button type="button" className="frame-action" onClick={clearGroup}>묶음 해제</button>}
+      </div>}
+      {custom && !palette && <button type="button" className="frame-action frame-footer-reset" onClick={restore}>위치·묶음 초기화</button>}
+    </details>
     {selected && selected !== 'logo' && selected !== 'palette' && canStyleText ? <div className="frame-footer-style">
       <strong>{footerElementLabels[selected]}</strong>
       <label>글꼴<select aria-label="선택한 문구 글꼴" value={font}
@@ -113,29 +134,8 @@ export function FooterStyleControls({ custom, measuring, showGuides, setShowGuid
     </div> : selected === 'logo' ? <div className="frame-footer-style">
       {sizeControls}
       {sizeFitted && !measuring && onApplyLogoSize && <button type="button" className="frame-action" onClick={onApplyLogoSize}>설정한 로고 크기 적용</button>}
-    </div> : palette ? <>{paletteEditor}<p className="control-note">미리보기의 촬영 정보 영역에서 팔레트를 드래그하거나 방향키로 옮기세요.</p></>
-      : selected ? <p className="control-note">{footerElementLabels[selected]} · 미리보기에서 드래그하거나 방향키로 옮기세요.</p>
-      : <p className="control-note">목록이나 사진에서 편집할 요소를 선택하세요.</p>}
-    <details className="frame-position-details" open={selected && !canStyleText ? true : undefined}>
-      <summary>{palette ? '팔레트 위치' : '위치·함께 이동'}</summary>
-      {arrangeTools}
-    {autoPlaced && <p className="control-note">로고나 글자를 옮기면 촬영 정보 블록 전체가 함께 이동합니다.</p>}
-    {!!shortcuts.length && !palette && !autoPlaced && <div className="frame-footer-group" role="group" aria-label="함께 이동할 요소">
-      <span aria-live="polite">{moveGroup.length
-        ? `이동 묶음 · ${moveGroup.map(id => footerElementLabels[id]).join(' + ')}` : '개별 이동'}</span>
-      {toggleGroupMember && <button type="button" className="frame-action" onClick={toggleGroupMember}>
-        {grouped ? '이동 묶음에서 빼기' : '함께 이동할 묶음에 추가'}</button>}
-      {!!moveGroup.length && <button type="button" className="frame-action" onClick={clearGroup}>묶음 해제</button>}
-    </div>}
-    {selected && position && <div className="frame-footer-position" aria-busy={measuring}>
-      <label>가로 위치 <FramePercentInput key={selected + '-x'} label={palette ? '팔레트 가로 위치' : '선택한 요소 가로 위치'}
-        value={position.x * 100} readOnly={measuring} disabled={canMove?.x === false} onCommit={value => setPosition('x', value)} />%</label>
-      <label>세로 위치 <FramePercentInput key={selected + '-y'} label={palette ? '팔레트 세로 위치' : '선택한 요소 세로 위치'}
-        value={position.y * 100} readOnly={measuring} disabled={canMove?.y === false} onCommit={value => setPosition('y', value)} />%</label>
-    </div>}
-    {palette && position && <p className="control-note">이동 범위의 왼쪽·위쪽 끝이 0%, 오른쪽·아래쪽 끝이 100%입니다.</p>}
-    {selected && canMove && !canMove.x && !canMove.y && <p className="control-note">선택한 요소가 이동 영역 양쪽 끝에 닿아 있습니다.</p>}
-    {custom && !palette && <button type="button" className="frame-action frame-footer-reset" onClick={restore}>위치·묶음 초기화</button>}
-    </details>
+    </div> : palette ? <>{paletteEditor}<p className="control-note">팔레트는 드래그하거나 방향키로 옮기세요.</p></>
+      : selected ? <p className="control-note">{footerElementLabels[selected]} · 드래그하거나 방향키로 옮기세요.</p>
+      : <p className="control-note">사진이나 목록에서 옮길 항목을 고르세요.</p>}
   </section>;
 }

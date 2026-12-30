@@ -8,7 +8,7 @@ import './gallery.css';
 
 export function BatchDialog({ current, photos, initialIds = [], apply, close }: {
   current: Photo; photos: Photo[]; initialIds?: string[];
-  apply: (photos: Photo[], ids: string[]) => void; close: () => void;
+  apply: (photos: Photo[], ids: string[], roll: boolean, place: boolean) => void; close: () => void;
 }) {
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -46,7 +46,7 @@ export function BatchDialog({ current, photos, initialIds = [], apply, close }: 
     if (!preview?.photos) return;
     try {
       const byId = new Map(preview.photos.map(photo => [photo.id, photo]));
-      apply(photos.map(photo => byId.get(photo.id) ?? photo), [...byId.keys()]);
+      apply(photos.map(photo => byId.get(photo.id) ?? photo), [...byId.keys()], roll, place);
       close();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '프레임을 적용할 수 없습니다.');
@@ -61,14 +61,14 @@ export function BatchDialog({ current, photos, initialIds = [], apply, close }: 
     }}>
     <header><h2 id={title}>선택한 사진에 프레임 적용</h2><button type="button" onClick={close}>닫기</button></header>
     <div className="frame-batch-body">
-      <p>기준 사진 <strong>{current.name}</strong></p>
+      <p>기준 사진 · <strong>{current.name}</strong></p>
       <label><input type="checkbox" checked={roll} onChange={event => setRoll(event.target.checked)}/> 출력 규격과 촬영 정보도 함께 적용</label>
       {hasPlace && <label className="frame-batch-place">
         <input type="checkbox" checked={place} onChange={event => setCopyPlace(event.target.checked)}/>
         지명·문구 “{current.edit.caption}” 함께 적용
       </label>}
-      <p>{roll ? '카메라·렌즈·필름·작가명과 출력 규격을 복사합니다.' : '각 사진의 촬영 정보와 출력 규격을 유지합니다.'}
-        {' '}{place ? '적용 후 사진별로 지명을 바꿀 수 있습니다.' : '사진별 문구는 유지합니다.'}</p>
+      <p>{roll ? '카메라·렌즈·필름·작가명도 복사합니다.' : '촬영 정보와 출력 규격은 유지합니다.'}
+        {' '}{place ? '문구는 나중에 수정할 수 있습니다.' : '사진별 문구는 유지합니다.'}</p>
       {replaced > 0 && <p className="frame-warning" role="status">선택한 사진 중 {replaced}장의 기존 문구를 바꿉니다.</p>}
       <fieldset>
         <legend>적용할 사진 · {targets.length}장</legend>

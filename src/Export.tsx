@@ -12,11 +12,18 @@ import { outputName } from './photos';
 import type { Photo } from './photos';
 import './export.css';
 
+export type BatchSummary = {
+  sourceId?: string;
+  targets: string[];
+  changed: string[];
+};
+
 type Props = {
   current: Photo;
   photos: Photo[];
   initialIds?: string[];
-  changedIds?: string[];
+  summary?: BatchSummary;
+  previewIds?: string[];
   close: () => void;
 };
 type Scope = 'current' | 'gallery' | 'changed' | 'all' | 'custom';
@@ -73,7 +80,7 @@ function selectedIds(photos: Photo[], ids: string[]) {
   return photos.filter(item => selected.has(item.id)).map(item => item.id);
 }
 
-export function ExportDialog({ current, photos, initialIds, changedIds, close }: Props) {
+export function ExportDialog({ current, photos, initialIds, summary, previewIds, close }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const saving = useRef<AbortController | null>(null);
   const [completed, setCompleted] = useState<number>();
@@ -86,9 +93,16 @@ export function ExportDialog({ current, photos, initialIds, changedIds, close }:
   const [size, setSize] = useState('original');
   const [custom, setCustom] = useState('3000');
   const gallery = selectedIds(photos, initialIds ?? []);
-  const changed = changedIds && selectedIds(photos, changedIds);
-  const [selection, setSelection] = useState<{ scope: Scope; ids: Set<string> }>(() =>
-    gallery.length ? { scope: 'gallery', ids: new Set(gallery) } : { scope: 'current', ids: new Set([current.id]) });
+  const changed = summary?.changed;
+  const sourceCount = summary?.sourceId && gallery.includes(summary.sourceId) ? 1 : 0;
+  const [selection, setSelection] = useState<{ scope: Scope; ids: Set<string> }>(() => {
+    if (previewIds) {
+      const matches = (group: string[]) => group.length === previewIds.length && group.every(id => previewIds.includes(id));
+      const scope = changed && matches(changed) ? 'changed' : matches(gallery) ? 'gallery' : 'custom';
+      return { scope, ids: new Set(previewIds) };
+    }
+    return gallery.length ? { scope: 'gallery', ids: new Set(gallery) } : { scope: 'current', ids: new Set([current.id]) };
+  });
   const chosen = useMemo(() => outputPhotos(photos.filter(item => selection.ids.has(item.id)), outerRatio),
     [photos, selection.ids, outerRatio]);
   const maxEdge = size === 'original' ? undefined : Number(size === 'custom' ? custom : size);
@@ -175,22 +189,26 @@ export function ExportDialog({ current, photos, initialIds, changedIds, close }:
     onCancel={event => { event.preventDefault(); cancel(); }}>
     <header>
       <h2 id="download-title">사진 내보내기</h2>
+      <span className="export-count">{chosen.length}장</span>
       <button onClick={close} disabled={busy} aria-label="닫기"><X size={20}/></button>
     </header>
     <div className="export-body">
       <fieldset className="export-scopes" disabled={busy}>
         <legend className="sr-only">저장 범위</legend>
-        <button aria-pressed={selection.scope === 'current'} onClick={() => choose('current', [current.id])}>현재 사진</button>
+        <button aria-pressed={selection.scope === 'current'} onClick={() => choose('current', [current.id])}>현재 사진 <span aria-hidden="true">1장</span></button>
         {!!gallery.length && <button aria-pressed={selection.scope === 'gallery'} onClick={() => choose('gallery', gallery)}>
           모아보기 선택 <span aria-hidden="true">{gallery.length}장</span></button>}
         {changed && <button aria-pressed={selection.scope === 'changed'} disabled={!changed.length}
-          title="직전 일괄 적용에서 프레임이 바뀐 사진"
-          onClick={() => choose('changed', changed)}>프레임 변경만 <span aria-hidden="true">{changed.length}장</span></button>}
+          title="직전 일괄 적용에서 변경된 사진"
+          onClick={() => choose('changed', changed)}>{summary.sourceId ? '프레임' : '촬영 정보'} 변경만 <span aria-hidden="true">{changed.length}장</span></button>}
         {photos.length > 1 && <button aria-pressed={selection.scope === 'all'} onClick={() => choose('all', photos.map(item => item.id))}>
           전체 {photos.length}장 · ZIP</button>}
         <button className="export-clear" onClick={() => choose('custom', [])}>선택 해제</button>
       </fieldset>
-      {selection.scope === 'changed' && <p className="local-note">직전 일괄 적용에서 프레임이 바뀐 사진을 선택했습니다.</p>}
+      {summary?.sourceId && <p className="batch-summary">
+        <strong>프레임 일괄 적용</strong>{' '}
+        선택 {summary.targets.length + sourceCount}장 · 기준 {sourceCount}장 · 이미 동일 {summary.targets.length - summary.changed.length}장 · 변경 {summary.changed.length}장
+      </p>}
       <div className="export-columns">
         <fieldset disabled={busy} className="export-settings">
           <legend>파일 설정</legend>
@@ -207,7 +225,7 @@ export function ExportDialog({ current, photos, initialIds, changedIds, close }:
                 {frameRatios.map(({ label }) => <option key={label} value={label}>{label}</option>)}
               </select>
             </label>
-            {outerRatio && <p>이번 출력에만 여백을 더합니다. 사진에 지정한 여백 색과 경계선이 없으면 마지막 설정을 사용합니다.</p>}
+            {outerRatio && <p>이번 출력에만 여백을 더합니다. 지정한 색과 경계선이 없으면 마지막 설정을 씁니다.</p>}
             <div className="export-edge">
               <label>긴 변 최대 크기 (프레임 포함)
                 <select id="export-long-edge" value={size} onChange={event => setSize(event.target.value)}>
@@ -226,7 +244,7 @@ export function ExportDialog({ current, photos, initialIds, changedIds, close }:
               <input type="range" min={50} max={100} id="quality" value={quality} onChange={event => setQuality(Number(event.target.value))} />
               <span>{quality}%</span>
             </div>}
-            <p>프레임과 문구를 함께 저장합니다. 작은 사진은 긴 변에 맞춰 확대하지 않습니다.</p>
+            <p>작은 사진은 원래 크기를 유지합니다.</p>
             <ExportPresets settings={chosen.length && blocked ? undefined : settings} apply={apply}/>
             <details>
               <summary>형식과 크기 안내</summary>
@@ -253,7 +271,7 @@ export function ExportDialog({ current, photos, initialIds, changedIds, close }:
           </div>
         </fieldset>
         <section className="export-preview">
-          <h3>{zip ? '프레임 미리보기' : '저장 미리보기'}</h3>
+          <h3>미리보기</h3>
           <div className="export-previews">
             {!chosen.length ? <p>저장할 사진을 선택하세요.</p>
               : !settings ? <p>긴 변을 확인해 주세요.</p>
@@ -267,7 +285,6 @@ export function ExportDialog({ current, photos, initialIds, changedIds, close }:
           </div>
         </section>
       </div>
-      <p className="local-note">원본은 유지됩니다. {zip ? '선택한 사진에 순서대로 번호를 붙여 ZIP 파일로 받습니다.' : '저장 위치는 브라우저에서 확인하세요.'}</p>
     </div>
     <footer>
       <div className="export-feedback">
@@ -276,7 +293,7 @@ export function ExportDialog({ current, photos, initialIds, changedIds, close }:
           <progress aria-label="준비한 사진 수" value={completed} max={chosen.length}/>
         </> : error || checked?.issues.size ? <span role="alert" className="frame-warning">
           {error || ('출력할 수 없는 사진 ' + checked?.issues.size + '장 · 설정을 변경하거나 해당 사진의 선택을 해제하세요.')}
-        </span> : <span role="status">{notice}</span>}
+        </span> : <span role="status">{notice || (zip ? '목록 순서대로 번호를 붙여 ZIP으로 저장합니다.' : '원본은 그대로 두고 새 파일로 저장합니다.')}</span>}
       </div>
       {busy ? <button className="secondary-button" disabled={cancelling} onClick={cancel}>출력 취소</button>
         : <>

@@ -8,7 +8,7 @@ import type { FooterHeightMetrics } from './frame-ui/geometry.ts';
 import { applyFrameOutput, checkFinishedFrameSize, hasFrameOutputColors, paintFrameCard, roundedFrameCard, validateFrameOutput } from './frame-ui/output.ts';
 import type { FrameCard } from './frame-ui/output.ts';
 import { composeDesignedFrame, loadBrand, logoBadge, logoPlacement, paintLogo, planDesignedFrame } from './frame-ui/renderer.ts';
-import { brandCatalog, resolveCaptureBrand } from './frame-ui/brandCatalog.ts';
+import { selectedLogo, type Brand } from './frame-ui/brandCatalog.ts';
 import { captureBlockHeight } from './frame-ui/captureBlockLayout.ts';
 import { studioOptions } from './frame-ui/studio.ts';
 import { waitForFrame } from './waitForFrame.ts';
@@ -133,16 +133,6 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
 type BasicFrameGeometry = { width: number; height: number; scale: number; x: number; y: number; imageWidth: number; imageHeight: number;
   outputFooter?: { x: number; y: number; width: number; height: number }; card?: FrameCard; footerHeight?: FooterHeightMetrics };
 
-function basicLogoBrand(edit: DesignFrameSettings, metadata?: CaptureMetadata) {
-  const design = edit.frameDesign;
-  const logo = edit.frame === 'instant' ? design?.instantLogo : edit.frame === 'white' ? design?.whiteLogo : undefined;
-  if (!logo) return;
-  const id = logo === 'auto'
-    ? resolveCaptureBrand(metadata, design?.acceptScannerExif, design?.metadataOverrides?.camera ?? design?.cameraLabel)
-    : logo;
-  return brandCatalog.find(brand => brand.id === id);
-}
-
 export function basicFooter(geometry: BasicFrameGeometry) {
   return informationFooter(geometry);
 }
@@ -153,12 +143,12 @@ function sharesBasicLogoSpace(edit: DesignFrameSettings) {
   return !!position && !('keepReserve' in position && position.keepReserve === true);
 }
 
-function basicLogoHeight(width: number, shortEdge: number, brand: NonNullable<ReturnType<typeof basicLogoBrand>>) {
+function basicLogoHeight(width: number, shortEdge: number, brand: Brand) {
   return Math.min(shortEdge * .10, width * .28 * brand.height / brand.width);
 }
 
-function basicFooterMinimum(edit: DesignFrameSettings, metadata: CaptureMetadata | undefined, width: number, shortEdge: number, textSpace: number) {
-  const brand = basicLogoBrand(edit, metadata);
+function basicFooterMinimum(edit: DesignFrameSettings, width: number, shortEdge: number, textSpace: number) {
+  const brand = selectedLogo(edit);
   if (!brand) return textSpace;
   const scale = captureBlockHeight(edit) === undefined ? (edit.frameDesign?.basicLogoSizePercent ?? 100) / 100 : 1;
   const logoHeight = basicLogoHeight(width, shortEdge, brand) * scale;
@@ -166,8 +156,8 @@ function basicFooterMinimum(edit: DesignFrameSettings, metadata: CaptureMetadata
   return Math.max(textSpace, Math.min(stack + shortEdge * .05, stack / .76));
 }
 
-export function basicLogoMark(geometry: BasicFrameGeometry, edit: DesignFrameSettings, metadata?: CaptureMetadata) {
-  const brand = basicLogoBrand(edit, metadata);
+export function basicLogoMark(geometry: BasicFrameGeometry, edit: DesignFrameSettings) {
+  const brand = selectedLogo(edit);
   if (!brand) return;
   const footer = basicFooter(geometry);
   if (footer.height <= 0) return;
@@ -212,7 +202,7 @@ export function frameGeometry(width: number, height: number, edit: Edit, maxEdge
   const right = independent ? Math.round(shortEdge * sides.right / 100) : margin;
   const text = frameTextLayout(edit, metadata, shortEdge);
   const textSpace = text.lines.length ? text.height + shortEdge * 0.04 : 0;
-  const logoSpace = basicLogoBrand(edit, metadata) ? shortEdge * (.06 + (edit.frameDesign?.basicLogoSizePercent ?? 100) / 1000) : 0;
+  const logoSpace = selectedLogo(edit) ? shortEdge * (.06 + (edit.frameDesign?.basicLogoSizePercent ?? 100) / 1000) : 0;
   const instantFooterHeight = edit.frame === 'instant' ? edit.frameDesign?.instantFooterHeight : undefined;
   const minimumBottom = independent ? Math.round(shortEdge * sides.bottom / 100) : edit.frame === 'instant' ? margin * 2.8 : margin;
   const sharedFooter = instantFooterHeight !== undefined && sharesBasicLogoSpace(edit);
@@ -224,7 +214,7 @@ export function frameGeometry(width: number, height: number, edit: Edit, maxEdge
   const paletteMinimum = edit.frame !== 'none' && edit.frameDesign?.palette
     ? Math.max(3, shortEdge * .08, textSpace + logoSpace + shortEdge * .055) : 0;
   const bottom = resolveFooterHeight(shortEdge, Math.max(automatic, paletteMinimum), requested,
-    requested === undefined ? 0 : Math.max(paletteMinimum, basicFooterMinimum(edit, metadata, width, shortEdge, textSpace)), footerHeight);
+    requested === undefined ? 0 : Math.max(paletteMinimum, basicFooterMinimum(edit, width, shortEdge, textSpace)), footerHeight);
   const totalWidth = width + left + right;
   const totalHeight = height + top + bottom;
   const rounded = edit.frame !== 'none' && edit.frameDesign?.roundedCorners === true;
@@ -305,7 +295,7 @@ export function paintFrameText(context: CanvasRenderingContext2D, geometry: Retu
     const size = ({ width, height });
     const text = frameTextLayout(edit, metadata, Math.min(size.width, size.height));
     const footer = basicFooter(geometry);
-    const logo = basicLogoMark(geometry, edit, metadata);
+    const logo = basicLogoMark(geometry, edit);
     const sharedFooter = (geometry.footerHeight !== undefined || (edit.frame === 'instant' && edit.frameDesign?.instantFooterHeight !== undefined))
       && sharesBasicLogoSpace(edit);
     const bottomSpace = footer.height - (sharedFooter ? 0 : logo?.reserve ?? 0);
@@ -380,7 +370,7 @@ export async function paintBasicDecorations(context: CanvasRenderingContext2D, g
   if (edit.frame === 'none') return;
   const block: BasicCapturePaint | undefined = edit.frameDesign?.captureBlock ? { grouped: {}, occupied: [] } : undefined;
   paintFrameText(context, geometry, width, height, edit, metadata, undefined, capture, block);
-  const mark = basicLogoMark(geometry, edit, metadata);
+  const mark = basicLogoMark(geometry, edit);
   if (!block) {
     if (mark) await paintBasicLogo(context, mark, capture, signal, density);
     return;
@@ -434,7 +424,7 @@ export async function finishBasicFrame(context: CanvasRenderingContext2D, geomet
     await paintBasicDecorations(context, geometry, width, height, edit, metadata, capture);
     return finish(context);
   }
-  if (!swatches?.length && !basicLogoMark(geometry, edit, metadata)
+  if (!swatches?.length && !basicLogoMark(geometry, edit)
     && !frameTextLayout(edit, metadata, Math.min(width, height)).lines.length) return finish(context);
   const display = document.createElement('canvas');
   try {

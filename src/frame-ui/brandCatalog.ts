@@ -1,4 +1,4 @@
-import type { CaptureMetadata } from '../captureMetadata';
+import type { DesignFrameSettings, FrameKind } from './settings';
 export const brandIds = [
   'canon', 'nikon', 'sony', 'fujifilm', 'leica', 'hasselblad', 'ricoh',
   'pentax', 'panasonic', 'lumix', 'om-system', 'olympus', 'sigma',
@@ -11,6 +11,21 @@ export type Brand = { id: BrandId; label: string; url: string; width: number; he
   monochrome: boolean; neutralMonochrome: boolean };
 export let brandCatalog: readonly Brand[] = [];
 export function replaceBrands(next: readonly Brand[]) { brandCatalog = next; }
+
+export function frameLogoKey(frame: FrameKind) {
+  return frame === 'white' ? 'whiteLogo' : frame === 'instant' ? 'instantLogo' : 'logo';
+}
+
+// Older presets can still contain "auto". Only an explicit file ID selects a logo.
+export function frameLogoId(edit: DesignFrameSettings) {
+  const id = edit.frameDesign?.[frameLogoKey(edit.frame)];
+  return edit.frame === 'none' || !id || id === 'auto' ? 'none' : id;
+}
+
+export function selectedLogo(edit: DesignFrameSettings) {
+  const id = frameLogoId(edit);
+  return brandCatalog.find(brand => brand.id === id);
+}
 
 const normal = (name: string) => name.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
 const validName = (name: string) => name.length <= 64 && /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .&()_+-]*$/u.test(name)
@@ -48,65 +63,3 @@ const makeAliases: readonly [BrandId, readonly string[]][] = [
   ['olympus', ['olympus', 'olympus corporation', 'olympus imaging corp', 'olympus optical co ltd']],
   ['sigma', ['sigma', 'sigma corporation']],
 ];
-
-const ricohModels: readonly [BrandId, readonly string[]][] = [
-  ['ricoh', ['GR III', 'GR IIIx']],
-  ['pentax', ['K-1 Mark II', 'K-3 Mark III']],
-];
-
-const panasonicModels: readonly [BrandId, readonly string[]][] = [
-  ['lumix', ['DC-S5', 'DC-S5M2', 'DC-S5M2X']],
-  ['panasonic', ['AJ-PX270']],
-];
-
-const omModels: readonly [BrandId, readonly string[]][] = [
-  ['om-system', ['OM-1', 'OM-1 Mark II', 'OM-5']],
-  ['olympus', ['E-M1 Mark II', 'E-M1 Mark III', 'E-M1X', 'E-M5 Mark III']],
-];
-
-function modelBrand(model: string, models: readonly [BrandId, readonly string[]][]): BrandId | undefined {
-  const key = model.toUpperCase().replace(/\s+/g, '');
-  return models.find(([id, names]) => {
-    const label = id.toUpperCase().replace(/-/g, '');
-    return names.some(name => {
-      const normalized = name.toUpperCase().replace(/\s+/g, '');
-      return key === normalized || key === label + normalized;
-    });
-  })?.[0];
-}
-
-export function resolveBrand(make?: string, model?: string): BrandId | undefined {
-  const key = make?.trim().toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ');
-  const id = makeAliases.find(([, names]) => names.includes(key ?? ''))?.[0];
-  if (!id) {
-    const custom = make && logoId(make);
-    return custom && brandCatalog.some(brand => brand.id === custom) ? custom : undefined;
-  }
-  // Shared manufacturers need an evidenced model; new models are added with source records and tests.
-  if (id === 'ricoh' || id === 'pentax') return modelBrand(model ?? '', ricohModels);
-  if (id === 'panasonic' || id === 'lumix') return modelBrand(model ?? '', panasonicModels);
-  if (id === 'om-system' || id === 'olympus') return modelBrand(model ?? '', omModels);
-  return id;
-}
-
-export function resolveCaptureBrand(metadata?: CaptureMetadata, accepted = false, manualCamera?: string): BrandId | undefined {
-  if (manualCamera) {
-    const value = normal(manualCamera);
-    const local = brandCatalog.filter(brand => brand.id.startsWith('local:'))
-      .map(brand => ({ id: brand.id, name: normal(brand.label) }))
-      .filter(({ name }) => value === name || value.startsWith(name + ' '))
-      .sort((a, b) => b.name.length - a.name.length)[0];
-    if (local) return local.id;
-  }
-  if (metadata?.review === 'scanner') {
-    if (manualCamera !== undefined) {
-      const label = manualCamera.trim().replace(/\s+/g, ' ');
-      const lower = label.toLowerCase();
-      const make = makeAliases.flatMap(([, names]) => names)
-        .filter(name => lower === name || lower.startsWith(name + ' ')).sort((a, b) => b.length - a.length)[0];
-      return make ? resolveBrand(make, label) : undefined;
-    }
-    if (!accepted) return undefined;
-  }
-  return resolveBrand(metadata?.details?.make, metadata?.details?.model);
-}

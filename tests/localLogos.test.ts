@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { crc32, deflateSync } from 'node:zlib';
-import { brandCatalog, brandIds, missingLogo, replaceBrands, resolveBrand, resolveCaptureBrand } from '../src/frame-ui/brandCatalog.ts';
+import { brandCatalog, brandIds, frameLogoId, missingLogo, replaceBrands, selectedLogo } from '../src/frame-ui/brandCatalog.ts';
 import { initLogos, inspectLogoPng, logoSnapshot, mergeLogos } from '../src/frame-ui/localLogos.ts';
-import { validFrameDesign } from '../src/frame-ui/settings.ts';
+import { designOptions, validFrameDesign } from '../src/frame-ui/settings.ts';
+import { extractFrameStyle, frameStylePatch, validFrameStyle } from '../src/frame-ui/styleLibrary.ts';
+import { newPhotoEdit, selectFrame } from '../src/frameDefaults.ts';
 
 function chunk(name: string, data = Buffer.alloc(0)) {
   const bytes = Buffer.alloc(12 + data.length);
@@ -51,10 +53,6 @@ test('한글 조합형·영문 별칭과 기존 카메라 ID를 복원하며 설
   assert.deepEqual(restored.entries.map(e => e.brand), entries.map(e => e.brand));
   replaceBrands(entries.map(e => e.brand));
   try {
-    assert.equal(resolveBrand('나의 카메라'), 'local:나의 카메라');
-    assert.equal(resolveCaptureBrand(undefined, false, '나의 카메라 M1'), 'local:나의 카메라');
-    assert.equal(resolveCaptureBrand(undefined, false, 'STUDIO 7 One'), 'local:studio 7');
-    assert.equal(resolveBrand('Nikon Corporation'), 'nikon');
     assert.equal(missingLogo('nikon'), undefined);
     for (const key of ['logo', 'instantLogo', 'whiteLogo']) {
       assert.ok(validFrameDesign({ [key]: entries[0].brand.id }));
@@ -64,7 +62,34 @@ test('한글 조합형·영문 별칭과 기존 카메라 ID를 복원하며 설
     }
   } finally { replaceBrands([]); }
   assert.equal(missingLogo('local:나의 카메라'), '나의 카메라');
-  assert.equal(resolveBrand('나의 카메라'), undefined);
+});
+
+test('로고가 등록돼 있어도 촬영 정보와 이전 프리셋의 자동 값은 로고를 선택하지 않는다', async () => {
+  const { entries } = await mergeLogos([], [file('Nikon.png'), file('작업실.png')], decode);
+  replaceBrands(entries.map(entry => entry.brand));
+  try {
+    for (const frame of ['white', 'split-signature', 'vertical-band', 'blurred-print', 'magazine', 'instant'] as const) {
+      const original = newPhotoEdit();
+      const edit = { ...original, ...selectFrame(original, frame) };
+      assert.equal(designOptions(edit).logo, 'none');
+      const key = frame === 'white' ? 'whiteLogo' : frame === 'instant' ? 'instantLogo' : 'logo';
+      const legacy = extractFrameStyle(edit);
+      if (key === 'logo') legacy.frameDesign!.logo = 'auto';
+      else legacy.frameLayout = { ...legacy.frameLayout, [key]: 'auto' };
+      assert.ok(validFrameStyle(legacy), frame);
+      const restored = { ...edit, ...frameStylePatch(legacy, edit) };
+      const named = { ...restored, frameDesign: { ...restored.frameDesign, cameraLabel: 'Nikon F5', metadataOverrides: { camera: '작업실 M1' } } };
+      assert.equal(frameLogoId(named), 'none');
+      assert.equal(selectedLogo(named), undefined);
+      const saved = extractFrameStyle(named);
+      assert.notEqual(saved.frameDesign?.logo, 'auto');
+      assert.notEqual(saved.frameLayout?.whiteLogo, 'auto');
+      assert.notEqual(saved.frameLayout?.instantLogo, 'auto');
+      const manual = { ...named, frameDesign: { ...named.frameDesign, [key]: 'nikon' } };
+      const applied = { ...edit, ...frameStylePatch(extractFrameStyle(manual), edit) };
+      assert.equal(selectedLogo(applied)?.id, 'nikon', frame);
+    }
+  } finally { replaceBrands([]); }
 });
 
 test('다중 선택은 첫 성공 파일을 쓰고 같은 ID의 재등록은 변경된 이미지로 교체한다', async () => {

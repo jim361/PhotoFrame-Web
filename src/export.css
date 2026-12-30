@@ -44,8 +44,11 @@
   border-bottom-color: var(--accent);
 }
 .export-scopes .export-clear { margin-left: auto; }
+.export-count { margin-right:auto; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+.batch-summary { margin:12px 0 0; color:var(--muted); font-variant-numeric:tabular-nums; }
+.batch-summary strong { margin-right:12px; color:var(--paper); font-weight:500; }
 .export-columns {
-  --column-height: clamp(320px, 100dvh - 290px, 440px);
+  --column-height: clamp(240px, 100dvh - 300px, 440px);
   display: grid;
   grid-template-columns: 32.4% 36% minmax(0, 1fr);
   margin-top: 16px;
@@ -63,7 +66,7 @@
 }
 .export-photos legend span { margin-left: 6px; color: var(--muted); font-size: 12px; font-weight: 400; }
 .export-fields, .export-list, .export-previews { max-height: var(--column-height); overflow: auto; }
-.export-fields { display: grid; gap: 12px; color: var(--muted); }
+.export-fields { display: grid; grid-template-columns:minmax(0,1fr); gap: 12px; color: var(--muted); }
 .export-fields > div:first-child, .export-fields label { font-weight: 600; }
 .export-fields .frame-segments { margin-top: 6px; }
 .export-fields .frame-segments button { flex: 1; }
@@ -83,14 +86,15 @@
 .export-edge label:first-child { flex: 2 1 156px; }
 .export-edge label + label { flex: 1 1 78px; }
 .export-fields input[aria-invalid=true] { outline: 1px solid var(--accent); outline-offset: -1px; }
-.export-quality { display: grid; grid-template-columns: auto 1fr 34px; align-items: center; gap: 10px; min-height: 24px; }
+.export-quality { display: grid; grid-template-columns: auto minmax(0,1fr) 34px; align-items: center; gap: 10px; min-height: 24px; }
+.export-quality input { width:100%; min-width:0; margin:0; }
 .export-quality span { color: var(--paper); text-align: right; }
 .export-fields p, .export-previews p { margin: 0; line-height: 1.65; overflow-wrap: anywhere; }
 .export-fields details p { margin-top: 8px; }
 .export-fields summary { font-weight: 600; line-height: 20px; }
 .export-fields summary:hover { color: var(--accent); }
 .export-presets { padding-top: 10px; border-top: 1px solid var(--line); }
-.export-presets > div { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.export-presets > div { display: flex; flex-wrap:wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .export-fields .export-presets input { margin: 0; }
 .export-presets button:first-child { flex: 1; padding: 6px; overflow-wrap: anywhere; }
 .export-presets button:last-child { flex: none; padding-inline: 9px; }
@@ -202,7 +206,12 @@
   .export-list small { grid-column: 3; }
   .export-previews .proof-grid:not([data-single]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 800px) {
+@media (max-width: 900px) {
+  .export-columns { grid-template-columns:34% 33% minmax(0,1fr); }
+  .export-previews .proof-grid:not([data-single]) { grid-template-columns:minmax(0,1fr); }
+  .export-quality { gap:4px; }
+}
+@media (max-width: 760px) {
   .export-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .export-columns > .export-photos { border-right: 0; }
   .export-preview { grid-column: 1 / -1; padding: 16px 0 0; }

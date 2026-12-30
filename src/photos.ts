@@ -1,17 +1,16 @@
 import type { CaptureMetadata } from './captureMetadata';
 import type { DesignFrameSettings } from './frame-ui/settings';
 
-export type Photo = {
-  id: string;
+export type PreviewSource = {
   src: string;
-  thumbnail: string;
   name: string;
   width: number;
   height: number;
   metadata?: CaptureMetadata;
   edit: DesignFrameSettings;
-  sample?: boolean;
 };
+
+export type Photo = PreviewSource & { id: string; thumbnail: string };
 
 export function release(photo: Photo) {
   if (photo.src.startsWith('blob:')) URL.revokeObjectURL(photo.src);

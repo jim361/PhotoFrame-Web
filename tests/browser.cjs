@@ -19,7 +19,7 @@ async function verify() {
   const btn = name => page.getByRole('button',{name,exact:true});
   const tab = name => page.getByRole('tab',{name,exact:true}).click();
   const ready = async () => {
-    await page.locator('.picture[aria-busy=false] canvas').waitFor();
+    await page.locator('.viewer:not(.empty-workspace) .picture[aria-busy=false] canvas').waitFor();
     for (const message of await page.locator('.preview-notice').allTextContents()) assert.match(message,/줄였습니다/);
   };
   const fingerprint = () => page.locator('.picture canvas').evaluate(canvas => {
@@ -45,8 +45,21 @@ async function verify() {
   try {
     mkdirSync(evidence,{recursive:true});
     await page.goto(url);
-    await btn('알프스 샘플 열기').click();
-    const first = await check('example');
+    const fixture = await require('./fixture.cjs')(page);
+    const openFile = async () => {
+      const chooser = page.waitForEvent('filechooser');
+      await btn('내 사진 선택').click();
+      await (await chooser).setFiles({name:'test.jpg',mimeType:'image/jpeg',buffer:fixture});
+      await ready();
+    };
+    await openFile();
+    await tab('표시 내용');
+    await btn('글·로고').click();
+    const caption = page.locator('[data-frame-input=caption]:visible');
+    await caption.fill('S E O U L');
+    await caption.press('Tab');
+    await tab('프레임');
+    const first = await check('import');
     await btn('프레임 왼쪽 정렬').click();
     const left = await check('left');
     await btn('프레임 오른쪽 정렬').click();
@@ -69,6 +82,7 @@ async function verify() {
     await btn('실행 취소').click(); await ready(); assert.deepEqual(await fingerprint(),first);
     await btn('다시 실행').click(); await ready(); assert.deepEqual(await fingerprint(),changed);
     await tab('표시 내용');
+    await btn('촬영 정보').click();
     await page.getByLabel('카메라 표시 이름',{exact:true}).fill('Nikon F5');
     await page.keyboard.press('Tab');
     await btn('글·로고').click();
@@ -83,7 +97,7 @@ async function verify() {
     await page.getByLabel('표시할 로고',{exact:true}).selectOption('nikon');
     const logo = await check('caption + logo');
     assert.notDeepEqual(changed,logo);
-    await btn('위치 편집').click();
+    await tab('배치');
     await page.locator('.frame-footer-hit[data-frame-element=logo]').waitFor();
     const target = page.locator('.frame-footer-hit[data-frame-element=caption]');
     await target.focus(); await target.press('ArrowLeft');
@@ -115,7 +129,7 @@ async function verify() {
     await page.getByLabel('가로 (mm)',{exact:true}).fill('297');
     await page.getByLabel('세로 (mm)',{exact:true}).fill('210');
     await btn('내보내기').click();
-    await page.getByText('출력 규격을 적용하거나 변경을 취소한 뒤 내보내세요.').waitFor();
+    await page.getByText('출력 규격을 적용하거나 변경을 취소하세요.').waitFor();
     assert.equal(await page.locator('dialog[open]').count(),0);
     await btn('알림 닫기').click();
     await btn('출력 규격 적용').click();
@@ -125,7 +139,7 @@ async function verify() {
     assert.match(await page.locator('.proof-size').textContent(),/3508 × 2480/);
     const jpeg = await download('사진 다운로드');
     assert.equal(jpeg.readUInt16BE(0),0xffd8);
-    const fixture = readFileSync('src/fronalpstock.jpg');
+    await page.reload();
     // EXIF little endian, orientation=6. Leave input file untouched.
     const orient = Buffer.from('ffe1002245786966000049492a0008000000010012010300010000000600000000000000','hex');
     const rotated = Buffer.concat([fixture.subarray(0,2),orient,fixture.subarray(2)]);
@@ -161,7 +175,7 @@ async function verify() {
     const zip = unzipSync(await download('ZIP 다운로드'));
     assert.equal(Object.keys(zip).length,2);
     for (const item of Object.values(zip)) assert.equal(Buffer.from(item).readUInt16BE(0),0xffd8);
-    await page.reload(); await btn('알프스 샘플 열기').click(); await ready();
+    await page.reload(); await openFile();
     await page.getByText('내 프레임 스타일',{exact:true}).click();
     assert.match(await page.locator('.frame-style-library select').first().innerText(),/나의 프레임/);
     assert.equal(await btn('세로.jpg').count(),0);

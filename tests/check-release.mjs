@@ -16,15 +16,15 @@ const file = read('dist/PhotoFrame-Web.html');
 for (const html of [site,file]) {
   assert.ok(html.includes('Web ' + pkg.version));
   assert.ok(html.includes("connect-src 'none'"));
-  for (const name of [...Object.keys(pkg.dependencies), 'scheduler', 'y_stone02', 'Hannes Röst']) assert.ok(html.includes(name),name);
+  for (const name of [...Object.keys(pkg.dependencies), 'scheduler']) assert.ok(html.includes(name),name);
+  assert.doesNotMatch(html, /fronalpstock|알프스 샘플|Hannes Röst|y_stone02|Japan on film|data:image\/jpeg;base64,[a-z0-9+/]{100}/i);
 }
 assert.doesNotMatch(file, /<script[^>]* src=|<link rel="stylesheet"/);
 const code = file.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
 const hash = createHash('sha256').update(code.replace(/\r\n/g,'\n')).digest('base64');
 assert.ok(file.includes("script-src 'sha256-" + hash + "'"));
 const assets = readdirSync('dist/assets');
-assert.equal(assets.length, 8);
-for (const name of assets) assert.match(name,/^[\w-]+\.(?:jpg|css|js)$/);
+assert.deepEqual(assets.map(name=>name.split('.').pop()).sort(),['css','js']);
 for (const path of ['README.md','README.en.md','README.ja.md','THIRD_PARTY_NOTICES.md','docs/BUILD.md']) {
   const doc = read(path);
   for (const [,link] of doc.matchAll(/(?:\]\(|(?:src|href)=")([^")]+)/g)) {
@@ -35,9 +35,8 @@ for (const path of ['README.md','README.en.md','README.ja.md','THIRD_PARTY_NOTIC
   for (const name of examples) assert.ok(doc.includes('docs/assets/readme/' + name));
 }
 for (const name of examples) {
-  const asset = assets.find(item => item.startsWith(name.slice(0,-4)+'-'));
-  const source = readFileSync('docs/assets/readme/' + name);
-  assert.ok(asset && source.equals(readFileSync('dist/assets/' + asset)),name);
-  assert.ok(file.includes(source.toString('base64')),name);
+  const bytes = readFileSync('docs/assets/readme/' + name);
+  assert.ok(!file.includes(bytes.toString('base64')),name);
+  assert.ok(!file.includes(name.slice(0,-4)),name);
 }
-console.log('PASS version, local links, credits, CSP, package contents and five identical example JPEGs');
+console.log('PASS version, links, licenses, CSP and README-only photos');

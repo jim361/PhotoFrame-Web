@@ -1,15 +1,18 @@
 import type { Photo } from './photos';
-type Snapshot = { photos: Photo[]; selected: string };
-export type Session = Snapshot & { back: Snapshot[]; forward: Snapshot[] };
+import { newPhotoEdit } from './frameDefaults.ts';
+type Snapshot = { photos: Photo[]; selected: string | undefined; draft?: Photo['edit'] };
+type HistoryEntry = Snapshot & { keepSelection?: boolean };
+export type Session = Snapshot & { back: HistoryEntry[]; forward: HistoryEntry[] };
 type Action =
   | { type: 'add'; photos: Photo[] }
-  | { type: 'remove'; id: string; fallback: Photo }
+  | { type: 'remove'; id: string }
   | { type: 'select'; id: string }
   | { type: 'patch'; id: string; patch: Partial<Photo['edit']> }
-  | { type: 'batch'; photos: Photo[] }
+  | { type: 'draft'; patch: Partial<Photo['edit']> }
+  | { type: 'batch'; photos: Photo[]; focusId?: string }
   | { type: 'undo' | 'redo' };
 
-export function session(photos: Photo[], selected = photos[0].id): Session {
+export function session(photos: Photo[] = [], selected = photos[0]?.id): Session {
   return { photos, selected, back: [], forward: [] };
 }
 
@@ -17,35 +20,37 @@ export function session(photos: Photo[], selected = photos[0].id): Session {
 export function retainedPhotos(state: Session) {
   const kept = new Map<string,Photo>();
   for (const snapshot of [state,...state.back,...state.forward]) {
-    for (const photo of snapshot.photos) if (!photo.sample) kept.set(photo.src,photo);
+    for (const photo of snapshot.photos) kept.set(photo.src,photo);
   }
   return kept;
 }
 
 // Keep only references to the photos and immutable edit objects. Never duplicate file bytes.
 export function reduce(state: Session, action: Action): Session {
-  const { photos, selected, back, forward } = state;
-  const current = { photos, selected };
+  const { photos, selected, draft, back, forward } = state;
+  const current = { photos, selected, draft };
   switch (action.type) {
     case 'add': {
       if (!action.photos.length) return state;
       // Import is not an edit. Rebase both stacks so undo never loses a newly opened file.
-      const append = (snapshot: Snapshot): Snapshot => ({
-        photos: [...snapshot.photos.filter(p => !p.sample), ...action.photos],
-        selected: snapshot.photos.some(p => !p.sample && p.id === snapshot.selected) ? snapshot.selected : action.photos[0].id,
+      const append = (snapshot: HistoryEntry): HistoryEntry => ({
+        keepSelection: snapshot.keepSelection,
+        // A draft is a layout only. Bind it to each file in the initial import,
+        // including earlier versions so undo can change the layout without losing files.
+        photos: [...snapshot.photos, ...action.photos.map(photo => snapshot.draft
+          ? { ...photo, edit: structuredClone(snapshot.draft) } : photo)],
+        selected: snapshot.selected ?? action.photos[0].id,
       });
-      if (photos[0].sample && !back.some(s => s.photos.some(p => !p.sample))) return session(action.photos);
-      const real = (s: Snapshot) => !s.photos[0].sample;
-      return { ...append(current), selected: action.photos[0].id, back: back.filter(real).map(append), forward: forward.filter(real).map(append) };
+      return { ...append(current), selected: action.photos[0].id, back: back.map(append), forward: forward.map(append) };
     }
     case 'remove': {
-      const index = photos.findIndex(p => !p.sample && p.id === action.id);
+      const index = photos.findIndex(p => p.id === action.id);
       if (index < 0) return state;
       const rest = photos.filter(p => p.id !== action.id);
-      const next = action.id === selected ? rest[Math.min(index,rest.length-1)]?.id ?? action.fallback.id : selected;
-      return { photos: rest.length ? rest : [action.fallback], selected: next, back: [...back.slice(-49), current], forward: [] };
+      const next = action.id === selected ? (rest[index] ?? rest[index-1])?.id : selected;
+      return { photos: rest, selected: next, back: [...back.slice(-49), current], forward: [] };
     }
-    case 'select': return { ...state, selected: action.id };
+    case 'select': return photos.some(p => p.id === action.id) ? { ...state, selected: action.id } : state;
     case 'undo':
     case 'redo': {
       const undo = action.type === 'undo';
@@ -53,16 +58,27 @@ export function reduce(state: Session, action: Action): Session {
       const target = stack.at(-1);
       if (!target) return state;
       // A removed photo may not exist on the other side of the history boundary.
-      const inverse = { photos, selected: photos.some(p => p.id === target.selected) ? target.selected : selected };
-      return { ...target, back: undo ? back.slice(0,-1) : [...back,inverse],
+      const restore = target.keepSelection ? selected : target.selected;
+      const inverse = { ...current, keepSelection: target.keepSelection,
+        selected: photos.some(p => p.id === restore) ? restore : selected };
+      return { photos: target.photos, draft: target.draft, selected: restore, back: undo ? back.slice(0,-1) : [...back,inverse],
         forward: undo ? [...forward,inverse] : forward.slice(0,-1) };
+    }
+    case 'draft': {
+      if (photos.length) return state;
+      const edit = draft ?? newPhotoEdit();
+      const next = { ...edit, ...action.patch };
+      if (JSON.stringify(next) === JSON.stringify(edit)) return state;
+      return { ...current, draft: next, back: [...back.slice(-49), current], forward: [] };
     }
     case 'batch':
     case 'patch': {
       const changed = action.type === 'batch' ? action.photos : photos.map(photo => photo.id !== action.id
         ? photo : { ...photo, edit: { ...photo.edit, ...action.patch } });
       if (!changed.some((photo, i) => photo !== photos[i] && JSON.stringify(photo.edit) !== JSON.stringify(photos[i].edit))) return state;
-      return { photos: changed, selected, back: [...back.slice(-49), current], forward: [] };
+      const entry = action.type === 'batch' ? { ...current, keepSelection: true } : current;
+      const focus = action.type === 'batch' ? action.focusId : undefined;
+      return { photos: changed, selected: focus ?? selected, back: [...back.slice(-49), entry], forward: [] };
     }
   }
 }

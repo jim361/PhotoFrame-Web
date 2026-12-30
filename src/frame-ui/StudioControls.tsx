@@ -139,6 +139,7 @@ export function StudioControls({ edit, update, preview }: Props) {
     </>}
     {frame === 'magazine' && <>
       {slider('headingSize', '표지 제목 크기', edit.frameDesign?.slotStyles?.caption?.size ?? edit.captionSize ?? 100, 10, 400)}
+      {toggle('coverInfoLine', '제목 아래에 카메라와 필름 한 줄로 표시')}
       <label className="frame-design-label">표지 부제목
         <input type="text" maxLength={120} value={s.subtitle ?? ''} placeholder="부제목 입력"
           onChange={event => apply({ subtitle: event.currentTarget.value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '') || undefined })} />

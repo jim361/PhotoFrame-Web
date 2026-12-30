@@ -11,6 +11,27 @@ function photo(id: string): Photo {
     edit:{ frame:'white', caption:'', frameWidth:6, frameDesign:{ layoutRevision:1 } } };
 }
 
+test('빈 작업실에서 가져오고 마지막 사진을 뺀 뒤에도 새 파일을 잃지 않는다', () => {
+  const a = photo('a'), b = photo('b');
+  let s = session();
+  assert.equal(s.selected, undefined);
+  assert.equal(retainedPhotos(s).size, 0);
+  s = reduce(s, {type:'add', photos:[a]});
+  assert.equal(s.back.length, 0);
+  s = reduce(s, {type:'remove', id:'a'});
+  assert.deepEqual(s.photos, []);
+  assert.equal(s.selected, undefined);
+  assert.equal(retainedPhotos(s).get(a.src), a);
+  s = reduce(s, {type:'add', photos:[b]});
+  assert.equal(s.selected, 'b');
+  s = reduce(s, {type:'undo'});
+  assert.deepEqual(s.photos, [a,b]);
+  assert.equal(s.selected, 'a');
+  s = reduce(s, {type:'redo'});
+  assert.deepEqual(s.photos, [b]);
+  assert.equal(s.selected, 'b');
+});
+
 test('다른 사진을 보고 있어도 되돌리는 편집의 대상이 선택된다', () => {
   const a=photo('a'), b=photo('b');
   let s = session([a,b]);
@@ -24,6 +45,22 @@ test('다른 사진을 보고 있어도 되돌리는 편집의 대상이 선택�
   assert.equal(s.photos[0].edit.caption,'F5');
   assert.equal(s.photos[1],b);
   assert.equal(a.edit.caption,'');
+});
+
+test('사진 없이 준비한 배치는 첫 묶음에만 적용되고 실행 취소로 가져온 파일을 잃지 않는다', () => {
+  let s = reduce(session(),{type:'draft',patch:{caption:'첫 문구'}});
+  assert.equal(s.photos.length,0);
+  assert.equal(retainedPhotos(s).size,0);
+  s = reduce(s,{type:'draft',patch:{caption:'두 번째'}});
+  s = reduce(s,{type:'add',photos:[photo('a'),photo('b')]});
+  assert.deepEqual(s.photos.map(p=>p.edit.caption),['두 번째','두 번째']);
+  assert.notEqual(s.photos[0].edit.frameDesign,s.photos[1].edit.frameDesign);
+  assert.equal(s.draft,undefined);
+  s = reduce(s,{type:'undo'});
+  assert.deepEqual(s.photos.map(p=>p.edit.caption),['첫 문구','첫 문구']);
+  s = reduce(s,{type:'redo'});
+  s = reduce(s,{type:'add',photos:[photo('c')]});
+  assert.deepEqual(s.photos.map(p=>p.edit.caption),['두 번째','두 번째','']);
 });
 
 test('여러 장 변경을 취소한 후 추가한 사진은 다시 실행에도 보존한다', () => {
@@ -41,11 +78,31 @@ test('여러 장 변경을 취소한 후 추가한 사진은 다시 실행에도
   assert.equal(reduce(s,{type:'undo'}).photos[2],c);
 });
 
+test('프레임을 적용하면 첫 변경 사진을 열고 일괄 실행 취소와 복구는 보고 있던 사진을 유지한다', () => {
+  const original = [photo('a'),photo('b'),photo('c')];
+  const changed = original.map((p,i)=>!i?p:{...p,edit:{...p.edit,caption:'겨울'}});
+  let s = reduce(session(original),{type:'batch',photos:changed,focusId:'b'});
+  assert.equal(s.selected,'b');
+  s = reduce(s,{type:'undo'});
+  assert.equal(s.selected,'b');
+  assert.deepEqual(s.photos,original);
+  s = reduce(s,{type:'select',id:'c'});
+  s = reduce(s,{type:'redo'});
+  assert.equal(s.selected,'c');
+  assert.deepEqual(s.photos,changed);
+  s = reduce(s,{type:'undo'});
+  assert.equal(s.selected,'c');
+  s = reduce(s,{type:'add',photos:[photo('d')]});
+  s = reduce(s,{type:'redo'});
+  assert.equal(s.selected,'d');
+  assert.equal(s.photos[2].edit.caption,'겨울');
+});
+
 test('빼기와 복원, 다시 빼기는 현재 사진과 이력을 일관되게 유지한다', () => {
-  const a=photo('a'),b=photo('b'),demo={...photo('demo'),sample:true};
+  const a=photo('a'),b=photo('b');
   let s = reduce(session([a]),{type:'patch',id:'a',patch:{caption:'A'}});
   s = reduce(s,{type:'add',photos:[b]});
-  s = reduce(s,{type:'remove',id:'b',fallback:demo});
+  s = reduce(s,{type:'remove',id:'b'});
   assert.equal(s.selected,'a');
   assert.equal(retainedPhotos(s).get(b.src),b);
   s = reduce(s,{type:'undo'});
@@ -53,13 +110,14 @@ test('빼기와 복원, 다시 빼기는 현재 사진과 이력을 일관되게
   s = reduce(s,{type:'redo'});
   assert.equal(s.selected,'a');
   assert.equal(s.photos[0].edit.caption,'A');
-  s = reduce(s,{type:'remove',id:'a',fallback:demo});
-  assert.equal(s.selected,'demo');
+  s = reduce(s,{type:'remove',id:'a'});
+  assert.equal(s.selected,undefined);
+  assert.deepEqual(s.photos,[]);
   s = reduce(s,{type:'undo'});
   assert.equal(s.selected,'a');
   s = reduce(s,{type:'undo'});
   assert.deepEqual(reduce(s,{type:'undo'}).photos,[a,b]);
-  s = reduce(s,{type:'remove',id:'b',fallback:demo});
+  s = reduce(s,{type:'remove',id:'b'});
   for (let i=0;i<50;i++) s=reduce(s,{type:'patch',id:'a',patch:{caption:String(i)}});
   assert.equal(retainedPhotos(s).has(b.src),false);
   assert.equal(retainedPhotos(s).has(a.src),true);

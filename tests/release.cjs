@@ -4,11 +4,10 @@ const { createServer } = require('node:http');
 const { readFileSync, readdirSync, mkdirSync } = require('node:fs');
 const { extname, resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { createHash } = require('node:crypto');
 const assert = require('node:assert/strict');
 
 const prefix = '/PhotoFrame-Web/';
-const contentTypes = { '.html':'text/html; charset=utf-8', '.js':'text/javascript', '.css':'text/css', '.jpg':'image/jpeg' };
+const contentTypes = { '.html':'text/html; charset=utf-8', '.js':'text/javascript', '.css':'text/css' };
 const assets = new Set(readdirSync('dist/assets').map(name => 'assets/' + name));
 const server = createServer((req, res) => {
   const path = req.url.slice(prefix.length) || 'index.html';
@@ -33,8 +32,8 @@ async function verify(browser, url, online) {
     return route.continue();
   });
   const btn = name => page.getByRole('button', { name, exact:true });
-  const ready = () => page.locator('.picture[aria-busy=false] canvas').waitFor();
-  const photo = page.locator('.prints figure img');
+  const ready = () => page.locator('.viewer:not(.empty-workspace) .picture[aria-busy=false] canvas').waitFor();
+  const blank = page.locator('.empty-workspace .picture[aria-busy=false] canvas');
   const fingerprint = async () => {
     await ready();
     return page.locator('.picture canvas').evaluate(canvas => {
@@ -45,8 +44,8 @@ async function verify(browser, url, online) {
       return [canvas.width, canvas.height, h];
     });
   };
-  const file = {name:'sample.jpg', mimeType:'image/jpeg', buffer:readFileSync('src/fronalpstock.jpg')};
-  const prints = ['skytree-cover','crossing-bar','tower-band','sunset-blur','shops-ivory'];
+  const file = {name:'test.jpg', mimeType:'image/jpeg', buffer:await require('./fixture.cjs')(page)};
+  const importFile = () => page.getByLabel('사진 파일',{exact:true}).setInputFiles(file);
   const types = ['잡지 표지','정보 바','세로 띠지','흐린 배경','테두리'];
   const mark = async color => {
     const bytes = await page.evaluate(color => {
@@ -67,70 +66,103 @@ async function verify(browser, url, online) {
   };
   try {
     await page.goto(url);
-    await photo.evaluate(img => img.decode());
+    await blank.waitFor();
+    assert.equal(await page.locator('img, .thumb, dialog[open]').count(),0);
+    assert.equal(await page.locator('.frame-style-options button').count(),6);
+    assert.equal(await btn('프레임 예시').count(),0);
+    assert.ok(await btn('내보내기').isDisabled());
+    assert.ok(await btn('원본 보기').isDisabled());
     if (online) await page.screenshot({path:'evidence/browser/web-start.png',animations:'disabled'});
-    for (const print of prints) {
-      const data = await photo.evaluate(async img => {
-        await img.decode();
-        return [img.alt, img.naturalWidth, img.naturalHeight, img.src.startsWith('data:') ? img.src.split(',')[1] : img.src];
-      });
-      assert.equal(Math.max(data[1],data[2]),1600);
-      if (online) assert.ok(data[3].startsWith(url + 'assets/'));
-      const bytes = online ? await (await page.request.get(data[3])).body() : Buffer.from(data[3],'base64');
-      const hash = data => createHash('sha256').update(data).digest('hex');
-      assert.equal(hash(bytes), hash(readFileSync('docs/assets/readme/' + print + '.jpg')));
-      await page.keyboard.press('ArrowRight');
-    }
-    assert.match(await photo.getAttribute('alt'), /잡지 표지/);
     const chooser = page.waitForEvent('filechooser');
-    await btn('이 프레임으로 사진 열기').click();
+    await btn('내 사진 선택').click();
     await (await chooser).setFiles([file]);
     await ready();
+    const border = await fingerprint();
+    assert.equal(await btn('테두리').getAttribute('aria-pressed'),'true');
+    await btn('잡지 표지').click();
+    await logos();
     const title = page.locator('[data-frame-input=caption]:visible');
     assert.equal(await title.inputValue(),'');
-    await title.fill('ALPS');
+    await title.fill('SEOUL');
     await title.press('Tab');
     const before = await fingerprint();
-    for (const [i, type] of types.entries()) {
-      await btn('프레임 예시').click();
-      await page.locator('.prints-list button').nth(i).click();
-      await btn('현재 사진에 프레임 적용').click();
-      await ready();
-      await page.getByRole('tab',{name:'프레임', exact:true}).click();
+    await page.getByRole('tab',{name:'프레임', exact:true}).click();
+    for (const type of types.slice(1)) {
+      await btn(type).click();
       assert.equal(await btn(type).getAttribute('aria-pressed'),'true');
-      if (i !== 0) {
-        assert.notDeepEqual(await fingerprint(),before);
-        await btn('실행 취소').click();
-        assert.deepEqual(await fingerprint(),before);
-      }
+      assert.notDeepEqual(await fingerprint(),before);
+      await btn('실행 취소').click();
+      assert.deepEqual(await fingerprint(),before);
     }
     await btn('테두리').click();
     await logos();
-    assert.equal(await title.inputValue(),'ALPS');
+    assert.equal(await title.inputValue(),'SEOUL');
     const selector = page.getByLabel('표시할 로고',{exact:true});
-    assert.equal(await selector.locator('option').count(),2);
+    assert.equal(await selector.count(),0);
+    const unmarked = await fingerprint();
     await mark('#aa4422');
+    assert.equal(await selector.inputValue(),'none');
+    assert.deepEqual(await selector.locator('option').allTextContents(),['로고 없음','카메라']);
+    assert.deepEqual(await fingerprint(),unmarked);
     await selector.selectOption('local:카메라');
     const a = await fingerprint();
+    assert.notDeepEqual(a,unmarked);
+    await selector.selectOption('none');
+    assert.deepEqual(await fingerprint(),unmarked);
+    await selector.selectOption('local:카메라');
     await mark('#0044ff');
     assert.notDeepEqual(await fingerprint(),a);
     await page.reload();
-    await btn('알프스 샘플 열기').click();
+    await blank.waitFor();
+    await btn('세로 띠지').click();
+    await logos();
+    await title.fill('강릉');
+    await title.press('Tab');
+    await blank.waitFor();
+    assert.equal(await page.locator('.thumb').count(),0);
+    await page.locator('.empty-workspace').evaluate((target, jpg) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([Uint8Array.from(atob(jpg), c=>c.charCodeAt(0))],'drop.jpg',{type:'image/jpeg'}));
+      target.dispatchEvent(new DragEvent('drop',{bubbles:true, dataTransfer}));
+    },file.buffer.toString('base64'));
+    await ready();
+    assert.equal(await title.inputValue(),'강릉');
+    await page.getByRole('tab',{name:'프레임', exact:true}).click();
+    assert.equal(await btn('세로 띠지').getAttribute('aria-pressed'),'true');
+    assert.notDeepEqual(await fingerprint(),border);
+    await btn('실행 취소').click();
+    await ready();
+    assert.equal(await page.locator('.thumb').count(),1);
+    await page.reload();
+    await importFile();
     await ready();
     await logos();
-    assert.equal(await selector.locator('option').count(),online ? 3 : 2);
+    assert.equal(await selector.locator('option').count(),online ? 2 : 0);
     if (online) {
+      assert.equal(await selector.inputValue(),'none');
+      await btn('촬영 정보').click();
+      const camera = page.getByLabel('카메라 표시 이름',{exact:true});
+      await camera.fill('카메라 M1'); await camera.press('Tab');
+      for (const frame of types) {
+        await page.getByRole('tab',{name:'프레임',exact:true}).click();
+        await btn(frame).click(); await ready(); await logos();
+        assert.equal(await selector.inputValue(),'none');
+        assert.equal(await selector.locator('option[value=auto]').count(),0);
+        assert.equal(await page.getByLabel('로고 크기',{exact:true}).count(),0);
+      }
       await selector.selectOption('local:카메라');
       await page.locator('[data-logo-manage]').click();
       await btn('카메라 로고 삭제').click();
       await selector.locator('option').filter({hasText:'파일 없음'}).waitFor({state:'attached'});
       await page.reload();
-      await btn('알프스 샘플 열기').click();
+      await importFile();
+      await ready();
       await logos();
-      assert.equal(await selector.locator('option').count(),2);
+      assert.equal(await selector.count(),0);
     }
+    assert.equal(requests.filter(url => /\.(?:png|jpe?g|webp)$/i.test(url)).length,0);
     assert.deepEqual(errors,[]);
-    console.log(online ? 'HTTP' : 'file', 'PASS', { requests: requests.length, prints:5, layouts:5, undo:true, logos:true });
+    console.log(online ? 'HTTP' : 'file', 'PASS', { requests: requests.length, photosBundled:0, layouts:5, undo:true, logos:true });
   } catch (error) {
     await page.screenshot({path:'evidence/browser/check-failure.png'});
     console.error(errors);

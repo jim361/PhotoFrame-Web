@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { ComponentProps, KeyboardEvent } from 'react';
-import { Frame, Proportions, Type } from 'lucide-react';
+import { Frame, Move, Proportions, Type } from 'lucide-react';
 import { FrameControls } from './FrameControls';
 import type { FrameView } from './frame-ui/DesignControls';
 
 const tools = [
   { key:'shape', label:'프레임', title:'프레임', text:'프레임', Icon:Frame },
   { key:'display', label:'표시 내용', title:'표시 내용', text:'표시', Icon:Type },
-  { key:'output', label:'출력', title:'비율과 인화', text:'인화', Icon:Proportions },
+  { key:'placement', label:'배치', title:'글·로고 배치', text:'배치', Icon:Move },
+  { key:'output', label:'출력', title:'출력 설정', text:'출력', Icon:Proportions },
 ] as const;
 const display = [['capture','촬영 정보'], ['content','글·로고']] as const;
 
@@ -22,7 +23,6 @@ export function Inspector({ view, setView, ...props }: ComponentProps<typeof Fra
   function choose(index: number) {
     const key = sections[index].key;
     const next = key === 'display' ? recent.current : key;
-    if (next !== 'content') props.closeFooterEditor?.();
     setView(next);
   }
   function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -45,7 +45,7 @@ export function Inspector({ view, setView, ...props }: ComponentProps<typeof Fra
     <div className="panel-content" id="panel" role="tabpanel" aria-labelledby={'tab-'+active}>
       {active === 'display' && <div className="display-sections" role="group" aria-label="표시 내용 편집">
         {display.map(([key,label]) => <button key={key} id={'tab-'+key} aria-pressed={view === key}
-          onClick={() => { if (key !== 'content') props.closeFooterEditor?.(); setView(key); }}>{label}</button>)}
+          onClick={() => setView(key)}>{label}</button>)}
       </div>}
       <FrameControls {...props} navigation={{ view, setView }} />
     </div>

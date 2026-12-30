@@ -39,7 +39,7 @@ function inkBounds(boxes: Rect[]): Rect | undefined {
 export function paintSocialFrame(ctx: CanvasRenderingContext2D, geometry: FrameOutputLayout,
   edit: DesignFrameSettings, content: Content, family: string, paintLogo?: SocialLogoPaint, capture?: FramePreviewCapture) {
   const sheet = geometry.sheet;
-  if (!sheet) throw new Error('프레임 안쪽 인화 영역이 없습니다.');
+  if (!sheet) throw new Error('프레임 안쪽 출력 영역이 없습니다.');
   const vertical = edit.frame === 'vertical-band', photo = geometry.drawRect;
   const studio = studioOptions(edit);
   const bounds = vertical ? verticalBandArea(sheet, photo, studio) : geometry.footer;

@@ -29,8 +29,9 @@ export function CapturePresetControls({ edit, metadata, openCaptureBatch, multip
   const [storageError, setStorageError] = useState(false);
   const { names, values } = capturePresetDraft(edit, metadata);
   const valid = validCaptureValues(values);
-  const current = valid ? describeValues(values) || '촬영 정보를 입력해 주세요.' : '촬영 정보의 입력값을 확인해 주세요.';
+  const current = valid ? describeValues(values) : '';
   const selected = entries.find(entry => entry.key === selectedKey);
+  const saved = selected && describeValues(savedCaptureValues(selected.preset));
 
   function refresh() {
     try { setEntries(readCapturePresets(localStorage)); setStorageError(false); }
@@ -43,7 +44,7 @@ export function CapturePresetControls({ edit, metadata, openCaptureBatch, multip
       refresh();
       setSelectedKey(key);
       setName('');
-      setNotice('현재 촬영 정보를 프리셋으로 저장했습니다.');
+      setNotice('프리셋을 저장했습니다.');
     } catch (error) {
       setNotice(error instanceof Error && error.message.startsWith('프리셋 이름') ? error.message : '프리셋을 저장하지 못했습니다.');
     }
@@ -61,29 +62,30 @@ export function CapturePresetControls({ edit, metadata, openCaptureBatch, multip
       localStorage.removeItem(selected.key);
       setSelectedKey('');
       refresh();
-      setNotice('프리셋 목록에서 삭제했습니다.');
+      setNotice('프리셋을 삭제했습니다.');
     } catch { setNotice('프리셋을 삭제하지 못했습니다.'); }
   }
 
   return <section className="frame-style-library" aria-label="촬영 정보 재사용">
-    <details className="frame-design-section" onToggle={event => { if (event.currentTarget.open) refresh(); }}>
+    <details className="frame-design-section" open onToggle={event => { if (event.currentTarget.open) refresh(); }}>
       <summary>롤 프리셋</summary>
       {storageError && <p className="frame-warning" role="status">브라우저의 프리셋 저장소를 읽을 수 없습니다.</p>}
-      <label className="frame-design-label frame-inline" htmlFor={`${id}-saved`}>저장한 프리셋
+      {entries.length > 0 && <label className="frame-design-label frame-inline" htmlFor={`${id}-saved`}>저장한 프리셋
         <select id={`${id}-saved`} value={selected?.key ?? ''} onChange={event => { setSelectedKey(event.target.value); setNotice(''); }}>
-          <option value="">{entries.length ? '선택…' : '저장한 프리셋 없음'}</option>
+          <option value="">프리셋 선택…</option>
           {entries.map(({ key, preset }) => <option key={key} value={key}>{preset.name}</option>)}
         </select>
-      </label>
-      {selected && <p className="control-note">{describeValues(savedCaptureValues(selected.preset))}</p>}
-      <div className="frame-metadata-actions">
-        <button type="button" disabled={!selected || !openCaptureBatch} onClick={apply}>현재 사진에 적용</button>
-        {multiple && openCaptureBatch && <button type="button" disabled={!selected} onClick={() => {
-          if (selected) openCaptureBatch({ label: selected.preset.name, values: savedCaptureValues(selected.preset), scope: 'selected' });
+      </label>}
+      {saved && <p className="control-note">{saved}</p>}
+      {selected && <div className="frame-metadata-actions">
+        <button type="button" disabled={!openCaptureBatch} onClick={apply}>현재 사진에 적용</button>
+        {multiple && openCaptureBatch && <button type="button" onClick={() => {
+          openCaptureBatch({ label: selected.preset.name, values: savedCaptureValues(selected.preset), scope: 'selected' });
         }}>롤 사진 선택…</button>}
-        <button type="button" disabled={!selected || storageError} onClick={remove}>선택 프리셋 삭제</button>
-      </div>
-      <p className="control-note">저장할 값 · {current}</p>
+        <button type="button" disabled={storageError} onClick={remove}>선택 프리셋 삭제</button>
+      </div>}
+      {!valid && <p className="frame-warning">촬영 정보를 확인하세요.</p>}
+      {current && saved !== current && <p className="control-note">저장할 값 · {current}</p>}
       <div className="frame-style-save">
         <label className="caption-label" htmlFor={`${id}-name`}>새 프리셋 이름
           <input id={`${id}-name`} type="text" maxLength={60} value={name} placeholder="예: Nikon F5 · Portra 400"

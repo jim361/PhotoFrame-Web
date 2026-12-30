@@ -26,7 +26,7 @@ export type StudioOptions = {
   signature?: 'line' | 'split' | 'center' | 'double' | 'free'; flip?: boolean; logoGap?: number;
   divider?: boolean; dividerColor?: string; dividerWidth?: number; dividerLength?: number;
   printAlign?: 'left' | 'center' | 'right';
-  subtitle?: string; subtitleSize?: number; headingSize?: number; coverMargin?: number;
+  subtitle?: string; subtitleSize?: number; headingSize?: number; coverMargin?: number; coverInfoLine?: boolean;
 };
 
 function validFields(value: unknown, rules: Rules): value is object {
@@ -59,13 +59,14 @@ const rules = {
   bandLine: choice('none', 'vertical', 'horizontal'), bandLogo: choice('top', 'bottom', 'free'),
   signature: choice('line', 'split', 'center', 'double', 'free'), flip: flag, logoGap: range(0, 100),
   divider: flag, dividerColor: color, dividerWidth: range(1, 12), dividerLength: range(10, 100),
-  printAlign: choice('left', 'center', 'right'), subtitleSize: size, headingSize: size, coverMargin: margin,
+  printAlign: choice('left', 'center', 'right'), subtitleSize: size, headingSize: size, coverMargin: margin, coverInfoLine: flag,
   subtitle: (x: unknown) => typeof x === 'string' && x.length <= 120 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(x),
 } satisfies Record<keyof StudioOptions, Rules[string]>;
 
 export function validStudioOptions(value: unknown, frame?: string): value is StudioOptions {
   return validFields(value, rules)
-    && (frame === undefined || frame === 'blurred-print' || !Object.hasOwn(value, 'blurTextSizes'));
+    && (frame === undefined || frame === 'blurred-print' || !Object.hasOwn(value, 'blurTextSizes'))
+    && (frame === undefined || frame === 'magazine' || !Object.hasOwn(value, 'coverInfoLine'));
 }
 
 export function studioOptions(edit: Frame): StudioOptions {

@@ -1,11 +1,11 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useRef } from 'react';
 import { frameStyleSizeMax, frameStyleSizeMin } from '../frameText';
 import { FramePercentInput } from './FramePercentInput';
 import { PaletteControls } from './PaletteControls';
 import { studioOptions, studioPatch } from './studio';
 import type { ReactNode } from 'react';
 import { LocalLogoLibrary } from './LocalLogoLibrary';
-import { brandCatalog, resolveCaptureBrand, missingLogo } from './brandCatalog';
+import { brandCatalog, frameLogoId, frameLogoKey, missingLogo, selectedLogo } from './brandCatalog';
 import { availableInformation, frameContent } from './content';
 import { designOptions, filmTokenLimit, frameBackgrounds, frameLogoSize, frameTextColor, informationFields, informationLabels, instantFitLabels, isDesignedFrame, isInstantFrame, isSocialFrame, setCaptureBlockHeight, solverTemplate, validFilmToken, withFrameLogoSize, withoutPalettePosition } from './settings';
 import type { DesignFrameSettings, DesignMetadata, FilmCode, FrameDesign, InformationField } from './settings';
@@ -30,7 +30,7 @@ const logoPositions = [
   { key: 'logoPositionY', control: 'logo-position-y', label: '로고 세로 위치', axis: 'y' },
 ] as const;
 
-export type FrameView = 'shape' | 'capture' | 'content' | 'output';
+export type FrameView = 'shape' | 'capture' | 'content' | 'placement' | 'output';
 
 function luminance(hex: string) {
   return [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
@@ -105,7 +105,7 @@ function renderCaptureBlockHeight({ edit, update, measuredBlockHeight, blockLayo
         value={height ?? Math.max(10, Math.min(100, Math.round(measuredBlockHeight ?? 50)))}
         onChange={event => update({ frameDesign: setCaptureBlockHeight(frameDesign, frame, Number(event.target.value)) })} />
     </label>
-    <small>100%는 블록을 옮길 수 있는 영역의 전체 높이입니다.</small>
+    <small>이동 영역의 높이를 기준으로 합니다.</small>
     {fitted.length > 0 && <p className="frame-warning" role="status">공간에 맞춰 축소됨 · {fitted.join(', ')}. {fitHint}</p>}
     <button type="button" className="frame-action" disabled={height === undefined}
       onClick={() => update({ frameDesign: setCaptureBlockHeight(frameDesign, frame) })}>자동 길이로 복원</button>
@@ -113,20 +113,19 @@ function renderCaptureBlockHeight({ edit, update, measuredBlockHeight, blockLayo
 }
 
 export function DesignControls({ edit, update, metadata, photoSize, measuredBlockHeight, blockLayout,
-  view, viewId, appearance, advanced, advancedLabel = '고급 설정', caption, formatting, basicLogo, position,
-  paletteInInspector, afterRoll, afterCapture, openCaptureBatch, allowRoll, appliedLook, embedded, editingPosition }: {
+  view, viewId, appearance, advanced, advancedLabel = '고급 설정', caption, formatting, position,
+  afterRoll, afterCapture, openCaptureBatch, allowRoll, appliedLook, embedded }: {
   edit: DesignFrameSettings; update: (patch: Partial<DesignFrameSettings>) => void; metadata?: DesignMetadata;
   photoSize?: { width: number; height: number }; measuredBlockHeight?: number; blockLayout?: FooterPreview;
   view: FrameView; viewId: string;
   appearance?: ReactNode; advanced?: ReactNode; advancedLabel?: string; caption?: ReactNode; formatting?: ReactNode;
-  basicLogo?: ReactNode; position?: ReactNode; afterRoll?: ReactNode; afterCapture?: ReactNode;
-  paletteInInspector?: boolean; appliedLook?: string; embedded?: boolean; editingPosition?: boolean;
+  position?: ReactNode; afterRoll?: ReactNode; afterCapture?: ReactNode;
+  appliedLook?: string; embedded?: boolean;
   openCaptureBatch?: (request: CaptureBatchRequest) => void;
   allowRoll?: boolean;
 }) {
   const id = useId();
   const textModeRef = useRef<HTMLSelectElement>(null);
-  const [showFormatting, setShowFormatting] = useState(false);
   const designed = isDesignedFrame(edit.frame);
   const magazine = edit.frame === 'magazine';
   const social = isSocialFrame(edit.frame);
@@ -162,11 +161,9 @@ export function DesignControls({ edit, update, metadata, photoSize, measuredBloc
   ].some(value => value !== undefined);
   const manualNumeric = ['iso', 'focalLength', 'focalLength35mm', 'aperture', 'shutter'].some(field => inputValues[field as MetadataOverrideKey].manual);
   const summaryShown = !manualNumeric && numericFields.every(field => selected.includes(field)) && captureOptions.focalLength === 'actual';
-  const manualCamera = inputValues.camera.manual ? String(inputValues.camera.value ?? '') : undefined;
-  const automaticBrandId = resolveCaptureBrand(metadata, edit.frameDesign?.acceptScannerExif, manualCamera);
-  const automaticBrand = brandCatalog.find(brand => brand.id === automaticBrandId);
-  const logo = edit.frame === 'white' ? edit.frameDesign?.whiteLogo : edit.frame === 'instant' ? edit.frameDesign?.instantLogo : options.logo;
-  const hasLogo = logo === 'auto' ? !!automaticBrand : brandCatalog.some(item => item.id === logo);
+  const logo = frameLogoId(edit);
+  const missing = missingLogo(logo);
+  const hasLogo = !!selectedLogo(edit);
   const resizeLogo = (size: number) => update({ frameDesign: withFrameLogoSize(edit, size) });
   function change(patch: Partial<FrameDesign>) {
     update({ frameDesign: mergeFrameDesign(edit.frameDesign, patch) });
@@ -269,10 +266,9 @@ export function DesignControls({ edit, update, metadata, photoSize, measuredBloc
   const canPositionLogo = designed && hasLogo && !solver && !customFooter && !edit.frameDesign?.decorationPositions?.logo;
   const hasAdvancedPosition = !social && (templateFooter || canPositionText || canPositionLogo);
   const heightControl = !social && renderCaptureBlockHeight({ edit, update, measuredBlockHeight, blockLayout });
-  const arrangement = edit.frame !== 'none' && <section className="frame-panel-section frame-content-position" aria-label="위치 편집">
-      <h3>글·로고 배치</h3>
+  const arrangement = <section className="frame-panel-section frame-content-position" aria-label="위치 편집">
       {position}
-      {view === 'content' && heightControl}
+      {view === 'placement' && heightControl}
       {hasAdvancedPosition && <details className="frame-design-section" data-frame-layout>
         <summary>위치 세부 설정</summary>
         {templateFooter && <>
@@ -292,9 +288,8 @@ export function DesignControls({ edit, update, metadata, photoSize, measuredBloc
       </details>}
     </section>;
 
-  const typeSettings = edit.frame !== 'none' && <details className="frame-design-section">
+  const typeSettings = edit.frame !== 'none' && <details className="frame-design-section common-format" open>
     <summary>공통 글자 서식</summary>
-    {instant && <p className="control-note">이 프레임의 글에는 아래 공통 글꼴과 크기를 적용합니다.</p>}
     {formatting}
     {designed && <div className="frame-primary">
       <label className="frame-design-label frame-inline" htmlFor={`${id}-text-mode`}>글자 색
@@ -321,8 +316,8 @@ export function DesignControls({ edit, update, metadata, photoSize, measuredBloc
     <div {...panel('shape')}>
       {appearance}
       {social && <p className="control-note">{edit.frame === 'vertical-band'
-        ? '표시 내용 → 글·로고에서 지명을 입력하고 띠지 안의 요소를 옮길 수 있습니다.'
-        : '표시 내용 → 글·로고에서 사진 아래의 요소를 옮길 수 있습니다.'}</p>}
+        ? '지명은 표시 → 글·로고에서 입력하고, 위치는 배치 탭에서 조절하세요.'
+        : '하단 글과 로고는 배치 탭에서 옮기세요.'}</p>}
       {edit.frame !== 'none' && !social && <label className="frame-design-check">
         <input type="checkbox" aria-label="촬영 정보 블록" aria-description="로고와 카메라, 렌즈, 필름을 모아 표시" checked={edit.frameDesign?.captureBlock === true}
           onChange={event => {
@@ -348,33 +343,30 @@ export function DesignControls({ edit, update, metadata, photoSize, measuredBloc
         {instant && renderInstantPhotoPlacement(id, options, layout, change)}
       </details>}
     </div>
-    <div {...panel('content')} className="content-inspector" data-moving={!!editingPosition}>
-      {editingPosition ? arrangement : <h3 className="sr-only">문구와 작가명</h3>}
+    <div {...panel('placement')} className="placement-inspector">{arrangement}</div>
+    <div {...panel('content')} className="content-inspector">
+      <h3 className="sr-only">문구와 작가명</h3>
       <div className="frame-content-names">{caption}{authorField}</div>
-      {!editingPosition && typeSettings}
-      {editingPosition && <button type="button" className="frame-action frame-more-formatting"
-        aria-controls={`${id}-format-controls`} aria-expanded={showFormatting}
-        onClick={() => setShowFormatting(value => !value)}>
-        {showFormatting ? '로고·팔레트·공통 서식 접기' : '로고·팔레트·공통 서식 보기'}
-      </button>}
-      <div className="content-format" id={`${id}-format-controls`} hidden={editingPosition && !showFormatting}>
-        {edit.frame !== 'none' && <h3>{designed || basicLogo ? '로고와 팔레트' : '팔레트'}</h3>}
-        {designed ? (
-          <div className="frame-primary">
-            <label className="frame-design-label frame-inline" htmlFor={`${id}-logo`}>카메라 로고
-              <select id={`${id}-logo`} aria-label="표시할 로고" value={options.logo}
-                aria-describedby={options.logo === 'auto' ? `${id}-logo-help` : undefined}
-                onChange={event => change({ logo: event.target.value as FrameDesign['logo'] })}>
-                <option value="auto">자동 · {automaticBrand?.label ?? (metadata?.review === 'scanner' ? '수동 카메라 우선' : '원본 카메라 기준')}</option><option value="none">로고 없음</option>
-                {missingLogo(options.logo) && <option value={options.logo}>{missingLogo(options.logo)} · 파일 없음</option>}
-                {brandCatalog.map(brand => <option key={brand.id} value={brand.id}>{brand.label}</option>)}
-              </select>
-            </label>
-            {options.logo === 'auto' && <p className={automaticBrand || !brandCatalog.length ? 'sr-only' : 'control-note'} id={`${id}-logo-help`}>{metadata?.review === 'scanner' ? '촬영 정보의 자동 대응' : '원본 정보의 자동 대응'}: {automaticBrand?.label
-              ?? '대응하는 브랜드 없음 · 로고가 표시되지 않아 크기를 조절할 수 없습니다.'}</p>}
-          </div>
-        ) : basicLogo}
-        {(designed || basicLogo) && <LocalLogoLibrary />}
+      {typeSettings}
+      <div className="content-format">
+        {edit.frame !== 'none' && <>
+          <h3>로고와 팔레트</h3>
+          {(brandCatalog.length > 0 || missing) && <label className="frame-design-label frame-inline" htmlFor={`${id}-logo`}>카메라 로고
+            <select id={`${id}-logo`} aria-label="표시할 로고" value={logo} onChange={event => {
+              const frameDesign = { ...edit.frameDesign };
+              const key = frameLogoKey(edit.frame);
+              const selected = brandCatalog.find(brand => brand.id === event.target.value);
+              if (selected) frameDesign[key] = selected.id;
+              else delete frameDesign[key];
+              update({ frameDesign });
+            }}>
+              <option value="none">로고 없음</option>
+              {missing && <option value={logo}>{missing} · 파일 없음</option>}
+              {brandCatalog.map(brand => <option key={brand.id} value={brand.id}>{brand.label}</option>)}
+            </select>
+          </label>}
+          <LocalLogoLibrary />
+        </>}
         {edit.frame !== 'none' && hasLogo && <div className="frame-type-size">
           <label>로고 크기
             <FramePercentInput label="로고 크기 직접 입력" value={frameLogoSize(edit)} min={frameStyleSizeMin}
@@ -398,29 +390,26 @@ export function DesignControls({ edit, update, metadata, photoSize, measuredBloc
                 <option value="chips">색 조각{paletteCount ? ` · ${paletteCount}개` : ''}</option>
               </select>
             </label>
-            {view === 'content' && options.palette && !paletteInInspector && <details>
+            {view === 'content' && options.palette && <details>
               <summary>팔레트 세부 설정</summary>
               <PaletteControls edit={edit} update={update} />
             {edit.frame !== 'none' && <p className="control-note">{edit.frame === 'magazine'
-              ? '팔레트를 켜면 표지 하단에 여백이 생깁니다. 위치 편집에서 팔레트를 옮길 수 있습니다.'
-              : edit.frame === 'vertical-band' ? '위치 편집에서 띠지 안의 팔레트 위치를 조절할 수 있습니다.'
-              : '위치 편집에서 하단 촬영 정보 여백 안의 팔레트 위치를 조절할 수 있습니다.'}</p>}
+              ? '표지 하단에 여백이 생깁니다. 위치는 배치 탭에서 조절하세요.'
+              : '위치는 배치 탭에서 조절하세요.'}</p>}
             </details>}
             {options.palette && edit.frame !== 'none' && edit.frameDesign?.palettePositions?.[edit.frame] &&
               <button className="frame-action" type="button" onClick={() =>
                 update({ frameDesign: withoutPalettePosition(edit.frameDesign ?? {}, edit.frame) })}>팔레트 위치 초기화</button>}
           </div>
         </section>
-        {editingPosition && typeSettings}
       </div>
-      {!editingPosition && arrangement}
       {afterRoll}
     </div>
     <div {...panel('capture')} className="capture-inspector">
       <section aria-label="촬영 정보">
         <div className="capture-heading">
           <h3>표시 항목</h3>
-          {edit.frame !== 'none' && <span>{visibleCount}개 표시 가능</span>}
+          {edit.frame !== 'none' && visibleCount > 0 && <span>{visibleCount}개 표시 가능</span>}
         </div>
         {metadata?.review === 'scanner' && <details className="scan-source">
           <summary><strong>스캐너 정보 · {edit.frameDesign?.acceptScannerExif ? 'EXIF 사용 중' : '자동 입력 제외'}</strong>
@@ -434,7 +423,7 @@ export function DesignControls({ edit, update, metadata, photoSize, measuredBloc
           </div>
         </details>}
         <section className="frame-design-section frame-roll" data-frame-roll aria-label="필름 정보 입력">
-          {edit.frame === 'none' && <p className="control-note">입력값을 작업에 저장합니다. 사진에 표시하려면 프레임을 선택하세요.</p>}
+          {edit.frame === 'none' && <p className="control-note">입력한 정보는 프레임을 선택하면 표시됩니다.</p>}
           <div className="frame-roll-fields capture-names">
             <div className="capture-name">
               <label className="caption-label" htmlFor={`${id}-camera`}>카메라
@@ -484,7 +473,7 @@ export function DesignControls({ edit, update, metadata, photoSize, measuredBloc
               {inputValues.camera.manual && <button type="button" className="frame-action" aria-label="카메라 표시 이름 원본 값으로 복원"
                 onClick={() => { update(metadataRestorePatch(edit, 'camera')); camera.input.ref.current?.focus(); }}>원본 값으로 복원</button>}
             </div>
-            {inputValues.camera.manual && <p className="control-note">원본 촬영 정보: {inputValues.camera.original || '카메라 정보 없음'}</p>}
+            {inputValues.camera.manual && <p className="control-note">원본 · {inputValues.camera.original || '카메라 정보 없음'}</p>}
             {cameraHidden && <div className="frame-inline-notice">
               <p className="control-note" id={`${id}-camera-hidden`}>입력한 이름은 현재 숨겨져 있습니다.</p>
               <button className="frame-action" type="button" onClick={() => {
@@ -507,7 +496,7 @@ export function DesignControls({ edit, update, metadata, photoSize, measuredBloc
           </details>
         </section>
         {afterCapture}
-        {solver && <details className="frame-design-section" aria-label="사진별 필름 코드">
+        {solver && <details className="frame-design-section film-code" aria-label="사진별 필름 코드" open>
           <summary>필름 코드 · 프레임 번호</summary>
           <div className="frame-roll-fields">
             {([['필름 종목 코드', stockCode], ['프레임 번호', frameNumber]] as const).map(([label, field]) => <div key={label}>

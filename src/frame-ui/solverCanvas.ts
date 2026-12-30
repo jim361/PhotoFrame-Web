@@ -1,10 +1,10 @@
 import { waitForFrame } from '../waitForFrame.ts';
 import { captionFontFamily, clampFrameStyleSize, validCaptionFont } from '../frameText.ts';
-import { brandCatalog, resolveCaptureBrand } from './brandCatalog.ts';
+import { selectedLogo, type Brand } from './brandCatalog.ts';
 import { captureBlockHeight, captureBlockRoles, captureBlockSpaceMessage } from './captureBlockLayout.ts';
 import { frameContent } from './content.ts';
 import { captureBlockArea, intersect, positionDelta } from './footerRenderer.ts';
-import { frameLayoutPresets, shapingKey, solveFrameLayout } from './frameLayoutSolver.ts';
+import { frameLayoutPresets, magazinePreset, shapingKey, solveFrameLayout } from './frameLayoutSolver.ts';
 import type { LayoutInput, LayoutPlan, Rect, Role, ShapedLine, ShapingRequest, TemplateSpec } from './frameLayoutSolver.ts';
 import { projectFrameGeometry, projectFrameRect } from './geometry.ts';
 import type { FooterHeightMetrics, FrameProjection } from './geometry.ts';
@@ -20,9 +20,9 @@ import { studioOptions } from './studio.ts';
 import type { StudioOptions } from './studio.ts';
 import { centeredDivider, studioLogoSeparation, studioSignatureTemplate } from './studioSolverLayout.ts';
 
-type Brand = typeof brandCatalog[number];
 type Point = Pick<Rect, 'x' | 'y'>;
 export type SolverCanvasPayload = {
+  preset: TemplateSpec;
   layout: LayoutPlan; content: LayoutInput['content']; geometry: FrameOutputLayout; projection: FrameProjection; footerHeight: FooterHeightMetrics;
   clipSlots: Partial<Record<Role, Rect>>; decorationBounds: Rect; explicitLogoBounds?: Rect;
   captureBlockBounds?: Rect; captureDivider?: Rect; divider?: Rect; captureArea?: Rect; dividerColor?: string; shadow?: number;
@@ -37,9 +37,9 @@ function isSignature(frame: DesignFrameSettings['frame']) {
   return frame === 'exif-bar' || frame === 'split-signature';
 }
 
-function magazineSubtitle(template: TemplateSpec, caption: NonNullable<TemplateSpec['text']['caption']>) {
+function magazineSubtitle(template: TemplateSpec, caption: NonNullable<TemplateSpec['text']['caption']>, row: number) {
   template.text = { ...template.text, subtitle: { ...caption, weight: 400, baseRatio: .036,
-    cell: { ...caption.cell, row: 1 } } };
+    cell: { ...caption.cell, row } } };
 }
 
 function displayContent(edit: DesignFrameSettings, metadata?: DesignMetadata) {
@@ -60,16 +60,14 @@ function inputFor(width: number, height: number, edit: DesignFrameSettings, meta
     (edit.frameMargins !== undefined && !validFrameMargins(edit.frameMargins))) throw new Error('프레임 여백이 올바르지 않습니다.');
   if (!validCaptionFont(edit.captionFont ?? 'sans') || (edit.captionSize !== undefined &&
     (!Number.isFinite(edit.captionSize) || edit.captionSize <= 0))) throw new Error('글꼴 설정이 올바르지 않습니다.');
-  const preset = frameLayoutPresets[edit.frame];
   const design = edit.frameDesign ?? {}, options = designOptions(edit);
   const studio = studioOptions(edit);
   const magazine = edit.frame === 'magazine', signature = isSignature(edit.frame);
+  const coverLine = magazine && studio.coverInfoLine && !design.captureBlock;
+  const preset = coverLine ? magazinePreset(height / Math.min(width, height)) : frameLayoutPresets[edit.frame];
   const blockHeight = captureBlockHeight(edit);
   const basic = edit.frame === 'instant' || edit.frame === 'white';
-  const choice = edit.frame === 'instant' ? design.instantLogo : edit.frame === 'white' ? design.whiteLogo : options.logo;
-  const brandId = choice === 'auto' ? resolveCaptureBrand(metadata, design.acceptScannerExif,
-    design.metadataOverrides?.camera ?? design.cameraLabel) : choice;
-  const brand = brandCatalog.find(item => item.id === brandId);
+  const brand = selectedLogo(edit);
   const logoScale = clampFrameStyleSize(basic ? design.basicLogoSizePercent ?? 100 : options.logoSizePercent ?? options.logoSize) / 100;
   const template = magazine ? { ...preset } : studioSignatureTemplate(preset, signature ? studio.signature : undefined,
     signature && studio.flip === true, studio.printAlign);
@@ -81,11 +79,16 @@ function inputFor(width: number, height: number, edit: DesignFrameSettings, meta
 
   const displayed = displayContent(edit, metadata);
   const content: LayoutInput['content'] = displayed.content;
+  if (coverLine) {
+    // Join only the render copy. The input fields and stored presets stay independent.
+    content.camera = [content.camera, content.filmName].filter(Boolean).join('   ·   ');
+    delete content.filmName;
+  }
   const subtitle = magazine ? studio.subtitle?.trim() : undefined;
   let positionByRole: LayoutInput['positionByRole'] = magazine ? undefined : design.slotPositions;
   if (subtitle && template.text.caption) {
     const title = template.text.caption;
-    magazineSubtitle(template, title);
+    magazineSubtitle(template, title, coverLine ? 2 : 1);
     content.subtitle = subtitle;
     positionByRole = { subtitle: { x: { left: 0, center: .5, right: 1 }[title.anchor.x], y: 0 } };
   }
@@ -143,7 +146,7 @@ function inputFor(width: number, height: number, edit: DesignFrameSettings, meta
   const background = paper ?? frameBackgrounds[options.background];
   const textColor = paper ? inheritedFrameTextColor(edit) : frameTextColor(edit.frame, options);
   const darkPaper = paper && brand ? isDarkFramePaper(edit) : undefined;
-  return { input, warnings: displayed.warnings, background, textColor, brand, ...(darkPaper !== undefined && { darkPaper }) };
+  return { input, preset, warnings: displayed.warnings, background, textColor, brand, ...(darkPaper !== undefined && { darkPaper }) };
 }
 
 function canvasFont(fontKey: string, weight: number) {
@@ -371,7 +374,7 @@ export async function planSolverFrame(width: number, height: number, edit: Desig
   const layout = await measuredLayout(input, edit, maxEdge, signal);
   signal?.throwIfAborted();
   const shortEdge = Math.min(width, height);
-  const preset = usesSolverLayout(edit) ? frameLayoutPresets[edit.frame] : undefined;
+  const preset = appearance.preset;
   const size = usesSolverLayout(edit) ? edit.frameDesign?.explicitLogoSizePercent?.[edit.frame] : undefined;
   const logoHeight = !input.captureBlock && size !== undefined && preset?.logo
     ? preset.logo.maxHeightS * shortEdge * clampFrameStyleSize(size) / 100 : undefined;
@@ -394,7 +397,7 @@ function captureId(role: Exclude<Role, 'subtitle'>): FooterElement { return role
 
 function captureElements(solver: SolverCanvasPayload, edit: DesignFrameSettings): FooterPreview {
   const { geometry, projection, layout, brand, region, regionOffsets, sourceShortEdge, captureBlockBounds } = solver;
-  const preset = usesSolverLayout(edit) ? frameLayoutPresets[edit.frame] : undefined;
+  const preset = solver.preset;
   const box = (r: Rect, delta?: Point) => normalized(offset(projectFrameRect(r, projection), delta), geometry);
   const elements: FooterPreview['elements'] = [];
   for (const role of slotTextRoles) {

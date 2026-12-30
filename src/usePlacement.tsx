@@ -10,10 +10,10 @@ import { studioOptions, studioPatch } from './frame-ui/studio.ts';
 import { FooterOverlay } from './frame-ui/FooterOverlay';
 import { footerSelectionGroup, slotRole } from './frame-ui/footerSnap';
 import { useState } from 'react';
-import type { Photo } from './photos';
+import type { PreviewSource } from './photos';
 import type { FramePreviewCapture } from './frame-ui/previewCapture';
 
-export function usePlacement(photo: Photo, updateFrame: (patch: Partial<Photo['edit']>) => void,
+export function usePlacement(photo: PreviewSource, updateFrame: (patch: Partial<PreviewSource['edit']>) => void,
   displayCapture: FramePreviewCapture | undefined, fresh: boolean, editing: boolean) {
   const [selected, setSelected] = useState<FooterElement>();
   const [footerGuides, showFooterGuides] = useState(true);

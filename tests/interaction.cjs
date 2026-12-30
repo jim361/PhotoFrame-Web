@@ -1,22 +1,22 @@
 // Exercise the actual standalone build. Only the file reader in this test page pauses.
 const { chromium } = require('playwright-core');
-const { mkdirSync, readFileSync } = require('node:fs');
+const { mkdirSync } = require('node:fs');
 const { resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const assert = require('node:assert/strict');
 
 const evidence = 'evidence/browser';
-const sample = readFileSync('src/fronalpstock.jpg');
 // Synthetic little-endian EXIF IFD with ISO 400.
 const iso = Buffer.from('ffe1003445786966000049492a0008000000010069870400010000001a00000000000000010027880300010000009001000000000000','hex');
-const source = Buffer.concat([sample.subarray(0,2),iso,sample.subarray(2)]);
-const file = (name,buffer=sample) => ({ name:name+'.jpg',mimeType:'image/jpeg',buffer });
 
 async function run() {
   mkdirSync(evidence,{recursive:true});
   const browser = await chromium.launch({channel:'chrome',headless:true});
   const page = await browser.newPage({viewport:{width:1280,height:768},reducedMotion:'no-preference'});
   page.setDefaultTimeout(5000);
+  const sample = await require('./fixture.cjs')(page);
+  const source = Buffer.concat([sample.subarray(0,2),iso,sample.subarray(2)]);
+  const file = (name,buffer=sample) => ({name:name+'.jpg',mimeType:'image/jpeg',buffer});
   const errors = [];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error') errors.push(m.text().slice(0,200));});
@@ -25,7 +25,7 @@ async function run() {
   const tab = name => page.getByRole('tab',{name,exact:true});
   const field = name => page.getByLabel(name,{exact:true});
   const disclosure = name => page.getByText(name,{exact:true}).click();
-  const ready = () => page.locator('.picture[aria-busy=false] canvas').waitFor();
+  const ready = () => page.locator('.viewer:not(.empty-workspace) .picture[aria-busy=false] canvas').waitFor();
   const add = files => page.locator('input[aria-label="사진 파일"]').setInputFiles(files);
   const resume = () => page.evaluate(()=>window.resumeRead());
   const snap = name => page.screenshot({path:resolve(evidence,name+'.png')});
@@ -42,19 +42,6 @@ async function run() {
       };
     });
     await page.goto(pathToFileURL(resolve('dist/PhotoFrame-Web.html')).href);
-    await btn('알프스 샘플 열기').click();
-    await ready();
-    assert.equal(await page.getByRole('tablist').getAttribute('aria-orientation'),'vertical');
-    await tab('프레임').press('ArrowDown');
-    assert.equal(await tab('표시 내용').getAttribute('aria-selected'),'true');
-    await tab('표시 내용').press('End');
-    assert.equal(await tab('출력').getAttribute('aria-selected'),'true');
-    await tab('출력').press('ArrowUp');
-    await tab('표시 내용').press('Home');
-    assert.equal(await tab('프레임').getAttribute('aria-selected'),'true');
-    const transition = () => page.locator('.editor-tabs [aria-selected=true]').evaluate(el=>getComputedStyle(el).transitionDuration.split(',')[0]);
-    assert.equal(await page.locator('.editor-tabs').evaluate(el=>getComputedStyle(el,'::after').content),'none');
-    assert.equal(await transition(),'0.12s');
     await add([file('wait-iso',source)]);
     await progress.waitFor();
     assert.equal(await progress.getAttribute('aria-valuenow'),'0');
@@ -64,6 +51,18 @@ async function run() {
     assert(await btn('내보내기').isEnabled());
     await loader.waitFor({state:'detached'});
     await ready();
+    assert.equal(await page.getByRole('tablist').getAttribute('aria-orientation'),'vertical');
+    await tab('프레임').press('ArrowDown');
+    assert.equal(await tab('표시 내용').getAttribute('aria-selected'),'true');
+    await tab('표시 내용').press('End');
+    assert.equal(await tab('출력').getAttribute('aria-selected'),'true');
+    await tab('출력').press('ArrowUp');
+    assert.equal(await tab('배치').getAttribute('aria-selected'),'true');
+    await tab('배치').press('Home');
+    assert.equal(await tab('프레임').getAttribute('aria-selected'),'true');
+    const transition = () => page.locator('.editor-tabs [aria-selected=true]').evaluate(el=>getComputedStyle(el).transitionDuration.split(',')[0]);
+    assert.equal(await page.locator('.editor-tabs').evaluate(el=>getComputedStyle(el,'::after').content),'none');
+    assert.equal(await transition(),'0.12s');
     await page.getByText('새로고침하면 사진과 편집 이력이 사라집니다.').waitFor();
     await tab('표시 내용').click();
     assert.equal(await page.locator('.capture-apply').count(),0);
@@ -93,7 +92,7 @@ async function run() {
     await btn('알림 닫기').click();
     await field('ISO').press('Escape');
     assert.equal(await field('ISO').inputValue(),'400');
-    await disclosure('롤 프리셋');
+    assert(await page.getByPlaceholder('예: Nikon F5 · Portra 400').isVisible());
     await page.getByPlaceholder('예: Nikon F5 · Portra 400').fill('테스트 롤');
     await btn('현재 촬영 정보 저장').click();
     assert(await btn('현재 사진에 적용').isEnabled());
@@ -115,7 +114,7 @@ async function run() {
     await page.getByAltText('내보낼 사진').waitFor();
     await btn('닫기').click();
     await page.reload();
-    await btn('알프스 샘플 열기').waitFor();
+    await btn('내 사진 선택').waitFor();
     await add([file('01'),file('02'),file('wait-03')]);
     await page.locator('.workspace-loading [aria-valuenow="2"]').waitFor();
     assert.equal(await progress.getAttribute('aria-valuemax'),'3');
@@ -145,7 +144,7 @@ async function run() {
     }
     await snap('strip');
     await tab('표시 내용').click();
-    await disclosure('롤 프리셋');
+    assert(await page.getByRole('combobox',{name:'저장한 프리셋'}).isVisible());
     await page.getByRole('combobox',{name:'저장한 프리셋'}).selectOption({label:'테스트 롤'});
     assert(await btn('롤 사진 선택…').isEnabled());
     await btn('현재 사진에 적용').click();
@@ -154,9 +153,6 @@ async function run() {
     assert.equal(await field('ISO').inputValue(),'400');
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.reload();
-    await btn('알프스 샘플 열기').click();
-    await ready();
-    assert.equal(await transition(),'0s');
     await add([file('ok'),file('wait-error',Buffer.from('bad'))]);
     await page.locator('.workspace-loading [aria-valuenow="1"]').waitFor();
     assert.equal(await page.evaluate(()=>document.getAnimations().length),0);
@@ -164,6 +160,7 @@ async function run() {
     await page.locator('.toast').filter({hasText:'wait-error.jpg'}).waitFor();
     assert.equal(await loader.count(),0);
     await btn('ok.jpg').waitFor();
+    assert.equal(await transition(),'0s');
     await btn('알림 닫기').click();
     await tab('출력').click();
     await btn('내보내기').click();

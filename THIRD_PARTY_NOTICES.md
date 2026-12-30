@@ -2,9 +2,8 @@
 
 ## Photography
 
-- **Tokyo on film** · Five finished frame examples by **y_stone02**. The Web viewer and the README use the same JPEGs. The software dependency licenses below do not cover these photographs.
-- **Fronalpstock** · [Fronalpstock big.jpg](https://commons.wikimedia.org/wiki/File:Fronalpstock_big.jpg) by Hannes Röst, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). The bundled photograph is the 1,280 × 575 Wikimedia Commons thumbnail. The editor renders the border and text over a separate output. The editor screenshot also shows this sample with its caption and frame previews.
-- **Camera logos** · No camera manufacturer logos are supplied. Import only images you have permission to use.
+- **Japan on film** · Four Tokyo prints and one Hakone print by **y_stone02** appear in the README only. The software dependency licenses below do not cover these photographs.
+- **Camera logos** · The Nikon mark appears within the finished Hakone photograph. The editor does not include a standalone camera logo library. Import only images you have permission to use.
 
 ## Browser runtime
 

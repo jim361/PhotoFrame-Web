@@ -108,8 +108,14 @@ function preset(id: PresetId, family: 'A' | 'B', cells: Role[][], marginsS: Inse
     film_code_slot: { ...slotFor('filmCode', code.baseRatio), ...code } };
 }
 
-function magazinePreset(): TemplateSpec {
-  const cell = (row: number, col: number, colSpan = 1): Cell => ({ grid: 'overlay', row, col, colSpan });
+export function magazinePreset(coverHeightS?: number): TemplateSpec {
+  // The example uses a full-width line below the heading. Size the top rows
+  // from the shorter photo edge, leaving the extra height in the empty middle.
+  const cell = (row: number, col: number, colSpan = 1): Cell =>
+    ({ grid: 'overlay', row: coverHeightS && row > 0 ? row + 1 : row, col, colSpan });
+  const inset = .05, gap = .01;
+  const rows = coverHeightS ? [.21, .06, 0, .06, .06, .06, .08] : [16, 63, 5, 5, 5, 6];
+  if (coverHeightS) rows[2] = coverHeightS - 2 * inset - gap * (rows.length - 1) - rows.reduce((a, b) => a + b);
   const slot = (cell: Cell, baseRatio: number, x: Anchor['x'] = 'left'): TextSlot => ({
     cell, baseRatio, anchor: { x, y: 'middle' }, fontKey: 'sans', weight: 400,
     lineGapS: .008, opacity: 1, trackingEm: 0,
@@ -117,11 +123,12 @@ function magazinePreset(): TemplateSpec {
   return {
     id: 'magazine', revision: 1, family: 'A', canvas: { mode: 'photo' },
     photo: { fit: 'contain', alignX: .5, alignY: .5 }, marginsS: insets(0, 0), bottomSizing: 'declared',
-    grids: { overlay: { side: 'photo', safeInsetS: insets(.05, .05), rowGapS: .01, colGapS: .02,
-      rowWeights: [16, 63, 5, 5, 5, 6], colWeights: [.43, .34, .23] } },
+    grids: { overlay: { side: 'photo', safeInsetS: insets(inset, inset), rowGapS: gap, colGapS: .02,
+      rowWeights: rows, colWeights: [.43, .34, .23] } },
     text: {
       caption: { ...slot(cell(0, 0, 3), .12), weight: 700 },
-      camera: { ...slot(cell(2, 0), .022), weight: 600 },
+      camera: coverHeightS ? slot({ grid: 'overlay', row: 1, col: 0, colSpan: 3 }, .05)
+        : { ...slot(cell(2, 0), .022), weight: 600 },
       dateTime: slot(cell(2, 1), .018, 'center'),
       lens: slot(cell(3, 0), .018),
       filmName: slot(cell(3, 1), .018, 'center'),

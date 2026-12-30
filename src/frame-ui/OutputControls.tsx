@@ -69,7 +69,7 @@ export function OutputControls({ value, onApply, openExport }: { value?: FrameOu
   const invalid = invalidFields || oversized;
   const change = (next: Draft, appearanceEdited = active?.appearanceEdited ?? false) => setPending({ value, draft: next, appearanceEdited });
   const currentRatio = value?.mode === 'ratio' ? matchFrameQuickRatio(value) : undefined;
-  const customLabel = value?.mode === 'print' ? '인쇄 크기 적용 중'
+  const customLabel = value?.mode === 'print' ? '출력 크기 적용 중'
     : value?.mode === 'ratio' && !currentRatio ? `${value.width}:${value.height} 적용 중` : undefined;
 
   function apply(next?: StoredFrameOutput, remember = false) {
@@ -125,13 +125,13 @@ export function OutputControls({ value, onApply, openExport }: { value?: FrameOu
           else apply({ mode: 'ratio', width, height, ...newOutputColors(value) });
         }}>{label}</button>)}
     </div>
-    {draft.mode === 'ratio' && <p className="control-note">사진을 자르지 않고 바깥 여백으로 비율을 맞춥니다.</p>}
+    {draft.mode === 'ratio' && <p className="control-note">바깥 여백으로 비율을 맞춥니다.</p>}
     <details className="frame-output-advanced frame-design-section">
-      <summary>직접 비율·인쇄 크기{customLabel ? ` · ${customLabel}` : ''}</summary>
+      <summary>사용자 지정 비율·출력 크기{customLabel ? ` · ${customLabel}` : ''}</summary>
       <label className="frame-design-label frame-inline">출력 규격
         <select value={draft.mode} onChange={event => selectMode(event.target.value)}>
           <option value="auto">자동</option>
-          <option value="ratio">완성본 비율</option><option value="print">인쇄 크기 (mm·DPI)</option>
+          <option value="ratio">완성본 비율</option><option value="print">출력 크기 (mm·DPI)</option>
         </select>
       </label>
       {draft.mode === 'ratio' && <>
@@ -145,7 +145,7 @@ export function OutputControls({ value, onApply, openExport }: { value?: FrameOu
         {pixels && <output className="print-pixels">{pixels.width} × {pixels.height} px</output>}
         <p className="control-note">DPI는 픽셀 크기 계산에만 씁니다.</p>
         <details className="context-help">
-          <summary>인화 크기와 출력 한도</summary>
+          <summary>출력 크기와 해상도 한도</summary>
           <p>사진은 확대하지 않고 프레임을 축소하거나 여백을 더합니다. 파일에 DPI 값을 지정하거나 직접 인쇄하지 않습니다.</p>
           <p>긴 변 {maxFrameEdge.toLocaleString('ko-KR')}px, {(maxFramePixels / 10000).toLocaleString('ko-KR')}만 화소까지 설정할 수 있습니다. 브라우저 메모리에 따라 더 작은 크기에서도 실패할 수 있습니다.</p>
         </details>

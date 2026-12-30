@@ -1,6 +1,6 @@
 import { waitForFrame } from '../waitForFrame.ts';
 import { captionFontFamily, clampFrameStyleSize, frameTextRow, validCaptionFont } from '../frameText.ts';
-import { brandCatalog, resolveCaptureBrand } from './brandCatalog.ts';
+import { selectedLogo, type Brand } from './brandCatalog.ts';
 import { captureBlockHeight } from './captureBlockLayout.ts';
 import { frameContent } from './content.ts';
 import { addDecorationHandle, captureFooterBounds, decorationDelta, offsetDecoration, placeDecorationText } from './decorationPlacement.ts';
@@ -23,7 +23,6 @@ import type { DesignFrameSettings, DesignMetadata, FooterLayout } from './settin
 
 type Layout = ReturnType<typeof designedGeometry>;
 type Rect = Layout['footer'];
-type Brand = typeof brandCatalog[number];
 type Row = { text: string; weight: number; ratio: number; align?: CanvasTextAlign; singleLine?: boolean; parts?: SignatureLine['row']['parts'];
   style?: NonNullable<FooterLayout['styles']>[FooterText] };
 type RowPaint = SignatureLine & { row: Row };
@@ -345,14 +344,6 @@ function checkLayout(layout: Layout, maxEdge: number) {
   }
 }
 
-function brandFor(edit: DesignFrameSettings, options: ReturnType<typeof designOptions>, metadata: DesignMetadata | undefined) {
-  const overrides = edit.frameDesign?.metadataOverrides;
-  const manualCamera = overrides?.camera ?? edit.frameDesign?.cameraLabel;
-  const brandId = options.logo === 'auto' ? resolveCaptureBrand(metadata, edit.frameDesign?.acceptScannerExif, manualCamera) : options.logo;
-  const brand = brandCatalog.find(value => value.id === brandId);
-  return brand;
-}
-
 function typography(edit: DesignFrameSettings, photoWidth: number) {
   if (!validCaptionFont(edit.captionFont ?? 'sans') || (edit.captionSize !== undefined && (!Number.isFinite(edit.captionSize) || edit.captionSize <= 0))) throw new Error('글꼴 설정이 올바르지 않습니다.');
   const family = captionFontFamily(edit.captionFont);
@@ -494,7 +485,7 @@ async function planManualFooter(width: number, height: number, edit: DesignFrame
   const shortEdge = Math.min(width, height);
   const options = designOptions(edit), content = frameContent(edit, metadata);
   const fixedBlock = captureBlockHeight(edit) !== undefined;
-  const brand = brandFor(edit, options, metadata), logoScale = fixedBlock ? 1 : (options.logoSizePercent ?? options.logoSize) / 100;
+  const brand = selectedLogo(edit), logoScale = fixedBlock ? 1 : (options.logoSizePercent ?? options.logoSize) / 100;
   const logoHeightRatio = Math.min(.07, shortEdge * .065 / windowWidth) * logoScale;
   const manual: ManualFooter = { outerWidthRatio: rawWidth / windowWidth,
     sizeRatio: edit.frame === 'exif-bar' ? 1 : Math.min(1, shortEdge * 2 / windowWidth), logoHeightRatio };
@@ -575,7 +566,7 @@ export async function planDesignedFrame(width: number, height: number, edit: Des
   const outerWidth = edit.frameMargins === undefined ? footer.width + 2 * footer.x
     : footer.width + footer.x + Math.min(width, height) / width * referenceWidth * edit.frameMargins.right / 100;
   const { family, size } = typography(edit, referenceWidth);
-  const options = designOptions(edit), brand = brandFor(edit, options, metadata);
+  const options = designOptions(edit), brand = selectedLogo(edit);
   const logoScale = captureBlockHeight(edit) === undefined ? (options.logoSizePercent ?? options.logoSize) / 100 : 1;
   const { area, gap, logoBox } = footerPlacement(outerWidth, footer, size, logoScale, brand, sizedGalleryLogo);
   let text: TextLayout | undefined;
@@ -638,7 +629,7 @@ export function paintDesignedFooter(width: number, height: number, edit: DesignF
 async function prepareLegacyPaint(edit: DesignFrameSettings, metadata: DesignMetadata | undefined, options: ReturnType<typeof designOptions>,
   geometry: Layout, galleryText?: TextLayout, manual?: ManualFooter, signal?: AbortSignal) {
   const content = frameContent(edit, metadata);
-  const brand = brandFor(edit, options, metadata);
+  const brand = selectedLogo(edit);
   const { family, baseSize, size } = typography(edit, geometry.photoWindow.width * (manual?.sizeRatio ?? 1));
   const originalFooterLayout = edit.frame === 'split-signature' ? edit.frameDesign?.footerLayout : undefined;
   const footerLayout = captureBlockHeight(edit) === undefined ? originalFooterLayout : withoutCaptureTypography(originalFooterLayout);
@@ -749,7 +740,7 @@ async function composeDesignedLayer(photo: HTMLCanvasElement | undefined, photoW
     if (photo && coverDecorations) paintFrameCard(ctx, geometry.card, density);
     if (social) {
       const content = frameContent(edit, metadata);
-      const brand = brandFor(edit, options, metadata);
+      const brand = selectedLogo(edit);
       const family = captionFontFamily(edit.captionFont);
       const [image] = await waitForFrame(Promise.all([
         brand ? loadBrand(brand) : Promise.resolve(undefined),

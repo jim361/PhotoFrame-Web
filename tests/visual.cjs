@@ -13,10 +13,12 @@ const path = require('node:path');
     page.on('console', m => { if (m.type()==='error') console.error(m.text().slice(0,250)); });
     const url = process.argv[2] || pathToFileURL(path.resolve('dist/PhotoFrame-Web.html')).href;
     await page.goto(url);
-    await page.locator('.prints figure img').evaluate(el => el.decode());
+    await page.locator('.empty-workspace .picture[aria-busy=false] canvas').waitFor();
     await page.screenshot({path:path.join(evidence,'start.png')});
-    await page.getByRole('button',{name:'알프스 샘플 열기'}).click();
-    await page.waitForSelector('.picture canvas');
+    await page.getByLabel('사진 파일',{exact:true}).setInputFiles({
+      name:'test.jpg', mimeType:'image/jpeg', buffer:await require('./fixture.cjs')(page)
+    });
+    await page.waitForSelector('.viewer:not(.empty-workspace) .picture canvas');
     const snap = async name => {
       await page.locator('.picture[aria-busy=false]').waitFor();
       await page.evaluate(()=>Promise.all(document.getAnimations().map(x=>x.finished.catch(()=>{}))));

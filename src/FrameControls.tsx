@@ -4,7 +4,7 @@ import type { ComponentProps, KeyboardEvent, ReactNode } from 'react';
 import { frameNames, initialEdit, loadImage } from './editor';
 import { InstalledCaptionFonts } from './frame-ui/InstalledCaptionFonts';
 import type { DesignFrameSettings, DesignMetadata, FrameKind } from './frame-ui/settings';
-import { activeFrameFooterHeight, designOptions, footerHeightPatch, frameMargins, frameLayoutFields, informationLabels, isDesignedFrame, isInstantFrame, isSolverFrame, setExplicitLogoSize, setFrameMoveGroup, supportsFrameMargins, usesSolverLayout, withoutFrameRegionPositions } from './frame-ui/settings';
+import { activeFrameFooterHeight, designOptions, footerHeightPatch, frameMargins, frameLayoutFields, informationLabels, isDesignedFrame, isInstantFrame, isSolverFrame, setExplicitLogoSize, setFrameMoveGroup, usesSolverLayout, withoutFrameRegionPositions } from './frame-ui/settings';
 import { availableInformation, frameContent } from './frame-ui/content';
 import { frameMetadataState } from './frame-ui/metadataOverrides';
 import { DesignControls } from './frame-ui/DesignControls';
@@ -16,11 +16,11 @@ import type { BorderStyle, InfoBar, MenuFrame } from './frame-ui/frameMenu';
 import { resetStudio, studioOptions, studioPatch } from './frame-ui/studio';
 import { OutputControls } from './frame-ui/OutputControls';
 import type { FrameOutput, StoredFrameOutput } from './frame-ui/output';
-import { brandCatalog, missingLogo } from './frame-ui/brandCatalog';
 import { StyleLibraryControls } from './frame-ui/StyleLibraryControls';
 import { CapturePresetControls } from './frame-ui/CapturePresetControls';
 import { FramePercentInput } from './frame-ui/FramePercentInput';
-import { capturePanelEdit, frameSelectionPatch } from './frame-ui/captureValues';
+import { capturePanelEdit } from './frame-ui/captureValues';
+import { selectFrame } from './frameDefaults';
 import type { CaptureBatchRequest } from './frame-ui/captureValues';
 import { useFrameTextInput } from './frame-ui/useFrameTextInput';
 import { renderFrameCard } from './frame-ui/thumbnailRender';
@@ -68,14 +68,14 @@ function frameIcon(frame: MenuFrame) {
   </svg>;
 }
 
-const frameViews = [['shape', '프레임'], ['capture', '촬영 정보'], ['content', '글·로고'], ['output', '출력 설정']] as const;
+const frameViews = [['shape', '프레임'], ['capture', '촬영 정보'], ['content', '글·로고'], ['placement', '배치'], ['output', '출력 설정']] as const;
 const frameViewKeys = frameViews.map(([key]) => key);
 
 export function revealFrameControl(target: HTMLElement | null | undefined, selectView: (view: FrameView) => void) {
   if (!target) return;
   const section = target.closest<HTMLElement>('[data-frame-view]');
   const view = section?.dataset.frameView;
-  if (view === 'shape' || view === 'content' || view === 'capture') selectView(view);
+  if (view === 'shape' || view === 'content' || view === 'capture' || view === 'placement') selectView(view);
   for (let group = target.closest('details'); group && section?.contains(group); group = group.parentElement?.closest('details') ?? null) {
     group.open = true;
   }
@@ -92,8 +92,6 @@ type FrameControlsProps = {
   preview?: FramePreviewCapture;
   openExport?: () => void;
   footerEditor?: ReactNode;
-  openFooterEditor?: () => void;
-  closeFooterEditor?: () => void;
   openFrameBatch?: () => void;
   openCaptureBatch?: (request: CaptureBatchRequest) => void;
 };
@@ -122,7 +120,7 @@ function useFrameStyleThumbnails(view: FrameView, { edit, metadata, photoSize, p
         if (!active) return;
         const frame = target.dataset.frame as FrameKind;
         try {
-          const cardEdit = { ...edit, ...frameSelectionPatch(edit, frame) };
+          const cardEdit = { ...edit, ...selectFrame(edit, frame) };
           const sampleTitle = (frame === 'magazine' || frame === 'vertical-band') && !cardEdit.caption.trim();
           const result = await renderFrameCard(image, size, sampleTitle ? { ...cardEdit, caption: 'STUDIO' } : cardEdit, metadata);
           try {
@@ -219,7 +217,7 @@ function PhotoCaption({ edit, update }: Pick<FrameControlsProps, 'edit' | 'updat
   </div>;
 }
 
-export function FrameControls({ edit, update, metadata, photoSize, preview, openExport, footerEditor, openFooterEditor, closeFooterEditor, openFrameBatch, openCaptureBatch, navigation }: FrameControlsProps) {
+export function FrameControls({ edit, update, metadata, photoSize, preview, openExport, footerEditor, openFrameBatch, openCaptureBatch, navigation }: FrameControlsProps) {
   const id = useId();
   const viewId = `${id}-view`;
   const options = useRef<HTMLDivElement>(null);
@@ -227,11 +225,10 @@ export function FrameControls({ edit, update, metadata, photoSize, preview, open
   const editingPosition = enabled && !!footerEditor;
   const inspectorProps = isValidElement<ComponentProps<typeof FooterStyleControls>>(footerEditor) ? footerEditor.props : undefined;
   const positionSelection = editingPosition ? inspectorProps?.selected : undefined;
-  const paletteInInspector = positionSelection === 'palette' && !!inspectorProps?.paletteEditor;
   const blockLayout = preview?.footerLayout;
   const measuredBlockHeight = blockLayout?.captureBlockBounds && blockLayout.captureBlockArea?.height
     ? 100 * blockLayout.captureBlockBounds.height / blockLayout.captureBlockArea.height : undefined;
-  const [localView, setLocalView] = useState<FrameView>(editingPosition ? 'content' : 'shape');
+  const [localView, setLocalView] = useState<FrameView>('shape');
   const view = navigation?.view ?? localView;
   const setView = navigation?.setView ?? setLocalView;
   const paper = isBorder(edit.frame);
@@ -264,25 +261,13 @@ export function FrameControls({ edit, update, metadata, photoSize, preview, open
   const design = designOptions(edit);
 
   useLayoutEffect(() => {
-    if (!editingPosition) return;
-    setView('content');
     options.current?.closest('.panel-content')?.scrollTo({ top: 0 });
-  }, [editingPosition, positionSelection, setView]);
-
-  useLayoutEffect(() => {
-    options.current?.closest('.panel-content')?.scrollTo({ top: 0 });
-  }, [view]);
+  }, [view, positionSelection]);
 
   const { picker, cardsOpen, setCardsOpen, notes } = useFrameStyleThumbnails(view, { edit, metadata, photoSize, preview });
 
-  function applyStyle(patch: Partial<DesignFrameSettings>) {
-    const accepted = update(patch);
-    if (accepted !== false && editingPosition) closeFooterEditor?.();
-    return accepted;
-  }
-
   function choose(frame: FrameKind) {
-    if (frame !== edit.frame) applyStyle(frameSelectionPatch(edit, frame));
+    if (frame !== edit.frame) update(selectFrame(edit, frame));
   }
 
   function enableNewFrameLayout() {
@@ -299,11 +284,6 @@ export function FrameControls({ edit, update, metadata, photoSize, preview, open
     update({ frameOutput: coverAnchor ? { ...sizeAndColors, coverAnchor } : sizeAndColors });
   }
 
-  function selectView(next: FrameView) {
-    setView(next);
-    if (next !== 'content' && editingPosition) closeFooterEditor?.();
-  }
-
   function navigateViews(event: KeyboardEvent<HTMLButtonElement>, current: FrameView) {
     const index = frameViewKeys.indexOf(current);
     const last = frameViewKeys.length - 1;
@@ -316,12 +296,12 @@ export function FrameControls({ edit, update, metadata, photoSize, preview, open
       default: return;
     }
     event.preventDefault();
-    selectView(next);
+    setView(next);
     event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`button[value="${next}"]`)?.focus();
   }
 
   function goToContent(field: string) {
-    revealFrameControl(options.current?.querySelector<HTMLInputElement>(`[data-frame-input="${field}"]`), selectView);
+    revealFrameControl(options.current?.querySelector<HTMLInputElement>(`[data-frame-input="${field}"]`), setView);
   }
 
   const designValues = frameMetadataState(infoEdit, metadata);
@@ -449,7 +429,7 @@ export function FrameControls({ edit, update, metadata, photoSize, preview, open
   </div>;
 
   function openFooterHeight() {
-    revealFrameControl(options.current?.querySelector<HTMLElement>('[data-frame-control="footer-height"]'), selectView);
+    revealFrameControl(options.current?.querySelector<HTMLElement>('[data-frame-control="footer-height"]'), setView);
   }
 
   const captionControls = (
@@ -495,7 +475,7 @@ export function FrameControls({ edit, update, metadata, photoSize, preview, open
   );
 
   const captionSettings = enabled && (<section className="frame-caption-section" aria-label="프레임 문구 편집">
-      <fieldset className="frame-caption-fonts" aria-describedby={`${id}-font-help`}>
+      <fieldset className="frame-caption-fonts">
         <legend>공통 글꼴</legend>
         <div className="frame-font-grid">
           {(Object.keys(captionFonts) as CaptionPreset[]).map(key => {
@@ -508,7 +488,6 @@ export function FrameControls({ edit, update, metadata, photoSize, preview, open
             </label>;
           })}
         </div>
-        <p id={`${id}-font-help`} className="control-note">브라우저에서 지원하는 글꼴을 사용합니다.</p>
       </fieldset>
       <InstalledCaptionFonts value={captionFont} caption={edit.caption} onSelect={font => update({ captionFont:font })}/>
       {formatting}
@@ -539,7 +518,6 @@ export function FrameControls({ edit, update, metadata, photoSize, preview, open
   </>;
   const captureReuse = <CapturePresetControls edit={edit} metadata={metadata} openCaptureBatch={openCaptureBatch} multiple={!!openFrameBatch} />;
 
-  const basicLogoKey = edit.frame === 'instant' ? 'instantLogo' : edit.frame === 'white' ? 'whiteLogo' : undefined;
   const border = isBorder(edit.frame) ? edit.frame : lastBorder;
   const bar = isInfoBar(edit.frame) ? edit.frame : lastBar;
   const alternateBar = bar === 'exif-bar' ? 'split-signature' : 'exif-bar';
@@ -583,8 +561,6 @@ export function FrameControls({ edit, update, metadata, photoSize, preview, open
           update({ frameDesign: Object.keys(frameDesign).length ? frameDesign : undefined });
         }}>사진 비율 배치 사용</button>)}
     {paper && studio}
-    {!magazine && edit.frame !== 'blurred-print' && !supportsFrameMargins(edit.frame) &&
-      <p className="frame-disabled-note">네 변 여백 설정은 보관되며 테두리에서 적용됩니다.</p>}
     <div className="frame-shape-actions">
       <label className="frame-design-check frame-corner-toggle">
         <input type="checkbox" checked={edit.frameDesign?.roundedCorners === true} onChange={event => {
@@ -601,51 +577,37 @@ export function FrameControls({ edit, update, metadata, photoSize, preview, open
         if (edit.frameDesign) patch.frameDesign = resetStudio({ ...edit, ...patch });
         update(patch);
       }}>프레임 배치·서식 초기화</button>
-      <p className="control-note" id={`${id}-reset-help`}>현재 프레임의 위치, 정렬, 크기와 프레임별 세부 옵션을 기본값으로 되돌립니다.</p>
+      <p className="control-note" id={`${id}-reset-help`}>현재 프레임의 위치와 서식, 세부 설정이 초기화됩니다.</p>
     </div>
   </>;
-  const basicLogo = basicLogoKey && <label className="frame-design-label frame-inline" htmlFor={`${id}-basic-logo`}>카메라 로고
-        <select id={`${id}-basic-logo`} aria-label="표시할 로고" value={edit.frameDesign?.[basicLogoKey] ?? 'none'}
-          onChange={event => {
-            const frameDesign = { ...edit.frameDesign };
-            const value = event.target.value;
-            if (value === 'none') delete frameDesign[basicLogoKey];
-            else frameDesign[basicLogoKey] = value as typeof frameDesign[typeof basicLogoKey];
-            update({ frameDesign: Object.keys(frameDesign).length ? frameDesign : undefined });
-          }}>
-          <option value="none">로고 없음</option>
-          <option value="auto">자동 · 카메라 정보 기준</option>
-          {missingLogo(edit.frameDesign?.[basicLogoKey]) && <option value={edit.frameDesign?.[basicLogoKey]}>
-            {missingLogo(edit.frameDesign?.[basicLogoKey])} · 파일 없음
-          </option>}
-          {brandCatalog.map(brand => <option key={brand.id} value={brand.id}>{brand.label}</option>)}
-        </select>
-      </label>;
   const useNewLayout = canUseNewLayout && <button type="button" className="frame-action layout-switch"
     title="사진 정보는 유지하고 글과 로고를 각 칸의 기본 위치에 배치합니다."
     onClick={enableNewFrameLayout}>새 배치 사용</button>;
-  const togglePosition = editingPosition ? closeFooterEditor : openFooterEditor;
-  const position = enabled && (useNewLayout || togglePosition || editingPosition) ? <>
-    {togglePosition && <button type="button" className="frame-action position-start" onClick={togglePosition}>
-      {editingPosition ? '배치 완료' : '위치 편집 시작'}
-    </button>}
-    {editingPosition && footerEditor}
+  const position = !enabled ? <div className="placement-empty">
+    <p>먼저 프레임을 선택하세요.</p>
+    <button type="button" className="frame-action" onClick={() => setView('shape')}>프레임 선택</button>
+  </div> : <>
+    {blockLayout?.elements.length ? footerEditor : <div className="placement-empty">
+      <p>먼저 배치할 내용을 추가하세요.</p>
+      <button type="button" className="frame-action" onClick={() => setView('capture')}>촬영 정보 입력</button>
+      <button type="button" className="frame-action" onClick={() => setView('content')}>글·로고 추가</button>
+    </div>}
     {useNewLayout}
-  </> : undefined;
+  </>;
 
   return <div className="frame-controls frame-workspace">
     {!navigation && <div className="frame-view-switch" role="tablist" aria-label="프레임 설정 구역">
       {frameViews.map(([key, label]) => <button key={key} type="button" value={key} id={`${viewId}-tab-${key}`}
         role="tab" className="frame-action" tabIndex={view === key ? 0 : -1} aria-selected={view === key}
-        aria-controls={`${viewId}-${key}`} onClick={() => selectView(key)} onKeyDown={event => navigateViews(event, key)}>{label}</button>)}
+        aria-controls={`${viewId}-${key}`} onClick={() => setView(key)} onKeyDown={event => navigateViews(event, key)}>{label}</button>)}
     </div>}
     <div className="frame-edit-sections" ref={options}>
       <DesignControls edit={edit} update={update} metadata={metadata} photoSize={photoSize} measuredBlockHeight={measuredBlockHeight}
-        blockLayout={blockLayout} embedded={!!navigation} editingPosition={editingPosition && !preview?.error}
+        blockLayout={blockLayout} embedded={!!navigation}
         view={view} viewId={viewId} appearance={<>{stylePicker}{magazine &&
           <button type="button" className="frame-action" onClick={() => goToContent('caption')}>{edit.caption.trim() ? '표지 제목 편집' : '표지 제목 입력'}</button>
         }{adjustments}
-          <StyleLibraryControls edit={edit} update={applyStyle} editingPosition={editingPosition} openFrameBatch={enabled ? openFrameBatch : undefined}
+          <StyleLibraryControls edit={edit} update={update} editingPosition={editingPosition} openFrameBatch={enabled ? openFrameBatch : undefined}
             photoCaption={enabled && view === 'shape' && <PhotoCaption edit={edit} update={update} />} />
           {!paper && enabled && <details key={edit.frame} className="frame-design-section">
             <summary>{magazine ? '표지 제목·부제목·여백' : edit.frame === 'blurred-print' ? '흐림·여백·경계선'
@@ -657,8 +619,7 @@ export function FrameControls({ edit, update, metadata, photoSize, preview, open
               </button>}
           </details>}
         </>} advanced={frameAdvanced} advancedLabel={paper ? '사용자 설정' : undefined}
-        caption={enabled ? captionControls : undefined} formatting={captionSettings} basicLogo={basicLogo} position={position}
-        paletteInInspector={paletteInInspector}
+        caption={enabled ? captionControls : undefined} formatting={captionSettings} position={position}
         afterRoll={framePreview} afterCapture={captureReuse} openCaptureBatch={openFrameBatch ? openCaptureBatch : undefined} allowRoll={!!openFrameBatch} />
     </div>
     <div id={`${viewId}-output`} role={navigation ? undefined : 'tabpanel'} aria-labelledby={navigation ? undefined : `${viewId}-tab-output`} data-frame-view="output" hidden={view !== 'output'}>

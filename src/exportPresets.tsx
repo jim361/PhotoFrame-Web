@@ -66,7 +66,7 @@ export function ExportPresets({ settings, apply }: {
       <button type="button" aria-label={item.name + ' 설정 삭제'} onClick={() => update(item.name)}>삭제</button>
     </div>)}
     <div>
-      <input aria-label="출력 설정 이름" placeholder="예시  인화용" maxLength={48} value={name}
+      <input aria-label="출력 설정 이름" placeholder="예시  A4 출력용" maxLength={48} value={name}
         onChange={event => { setName(event.target.value); setError(''); }} />
       <button type="button" className="secondary-button" disabled={!name.trim() || !settings} onClick={() => update()}>현재 설정 저장</button>
     </div>

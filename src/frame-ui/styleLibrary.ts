@@ -302,6 +302,8 @@ export function extractFrameStyle(edit: DesignFrameSettings, includePlace = fals
     layout.basicBackground = designOptions(edit).background;
   }
   if (instantLogo) layout.instantLogo = instantLogo.value;
+  if (layout.instantLogo === 'auto') delete layout.instantLogo;
+  if (layout.whiteLogo === 'auto') delete layout.whiteLogo;
   if (Object.keys(layout).length) style.frameLayout = layout;
   requireStyle(style);
   if (layout.footerHeights) delete layout.instantFooterHeight;

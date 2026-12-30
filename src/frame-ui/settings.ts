@@ -410,7 +410,7 @@ export function frameMargins(edit: DesignFrameSettings): FrameMargins {
 export const designNames: Record<DesignedFrame, string> = {
   'exif-bar': '하단 EXIF', 'split-signature': '좌우 시그니처', gallery: '전시형 시그니처',
   'instax-mini': 'instax mini', 'instax-square': 'instax SQUARE', 'instax-wide': 'instax WIDE', 'polaroid-classic': 'Polaroid 클래식',
-  magazine: '잡지 표지', 'vertical-band': '세로 띠지', 'blurred-print': '흐린 배경 인화',
+  magazine: '잡지 표지', 'vertical-band': '세로 띠지', 'blurred-print': '흐린 배경',
 };
 export const frameBackgrounds = { white: '#ffffff', black: '#151515', ivory: '#f4f0e6' } as const;
 export const informationLabels: Record<InformationField, string> = {
@@ -432,11 +432,11 @@ export function designOptions(edit: DesignFrameSettings): DesignOptions {
     ? explicit.basicBackground ?? (usesSolverLayout(edit) ? explicit.background : undefined) ?? 'ivory'
     : explicit.background ?? (edit.frame === 'vertical-band' ? 'ivory' : edit.frame === 'blurred-print' ? 'black' : 'white');
   return {
-    textColor: 'auto', logo: hideCaptureDefaults || isSocialFrame(edit.frame) ? 'none' : 'auto', logoSize: 100,
+    textColor: 'auto', logoSize: 100,
     author: '', cameraLabel: '', layout: 'detailed', swapSides: false, separator: true,
     footerHeight: edit.frame === 'exif-bar' ? 8 : 12, fit: 'contain', positionX: .5, positionY: .5,
     focalLength: 'actual', dateStyle: 'slashes', fields: hideCaptureDefaults ? [] : isSocialFrame(edit.frame) ? ['camera', 'film'] : edit.frame === 'gallery' ? ['camera', 'lens'] : [...defaultInformationFields],
-    ...explicit, background,
+    ...explicit, background, logo: explicit.logo === 'auto' ? 'none' : explicit.logo ?? 'none',
   };
 }
 

@@ -40,13 +40,13 @@ export function LocalLogoLibrary() {
       </button>
       <button type="button" className="frame-action" ref={manage} data-logo-manage=""
         aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-        관리<span className="local-logos-count" aria-hidden="true">{entries.length}</span>
+        {entries.length ? <>관리<span className="local-logos-count" aria-hidden="true">{entries.length}</span></> : '파일 조건'}
         <ChevronDown size={13} aria-hidden="true" />
       </button>
     </div>
-    <p className="control-note" id={id + '-help'}>사용 권한이 있는 제조사명.png를 선택하세요.</p>
+    <p className="control-note" id={id + '-help'}>사용 권한이 있는 PNG를 등록한 뒤 선택하세요.</p>
     <div role="status" aria-atomic="true">
-      {temporary && <p className="frame-warning">이 탭에서만 사용합니다. 새로고침하면 변경 내용이 사라집니다.</p>}
+      {temporary && entries.length > 0 && <p className="frame-warning">새로고침하면 등록한 로고가 사라집니다.</p>}
       {(busy || note) && <p className="control-note">{busy ? '로고 확인 중…' : note}</p>}
     </div>
     <div id={id} hidden={!open} className="local-logos-panel">
@@ -57,11 +57,11 @@ export function LocalLogoLibrary() {
           <button type="button" data-logo-remove={brand.id} className="frame-action"
             disabled={busy} aria-label={brand.label + ' 로고 삭제'} onClick={() => void remove(index)}>삭제</button>
         </li>)}
-      </ul> : <p className="control-note">등록된 로고가 없습니다.</p>}
+      </ul> : null}
       <p className="control-note">정지 PNG · 파일당 1 MiB · 최대 2,048 × 2,048px<br />
         최대 32개 · 합계 4 MiB와 8,388,608픽셀 이내</p>
       <p className="control-note">같은 이름으로 추가하면 기존 로고를 교체합니다.
-        {!temporary && ' 로고는 이 브라우저의 사이트 데이터에 저장됩니다.'}</p>
+        {temporary ? ' 새로고침하면 등록한 로고가 사라집니다.' : ' 이 브라우저에 저장됩니다.'}</p>
     </div>
   </div>;
 }
