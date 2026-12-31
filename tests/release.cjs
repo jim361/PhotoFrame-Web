@@ -1,9 +1,8 @@
-// Check both distributed builds in Chrome without any user photos or remote service.
-const { chromium } = require('playwright-core');
+// Exercise the release build over loopback and as a standalone file.
+const { launch, testPage, standalone } = require('./isolated.cjs');
 const { createServer } = require('node:http');
 const { readFileSync, readdirSync, mkdirSync } = require('node:fs');
-const { extname, resolve } = require('node:path');
-const { pathToFileURL } = require('node:url');
+const { extname } = require('node:path');
 const assert = require('node:assert/strict');
 
 const prefix = '/PhotoFrame-Web/';
@@ -17,20 +16,14 @@ const server = createServer((req, res) => {
 });
 
 async function verify(browser, url, online) {
-  const page = await browser.newPage({ viewport: { width:1440, height:900 } });
+  const allowed = new Set(online ? [url, ...Array.from(assets, path => url + path)] : []);
+  const {page, errors, requests} = await testPage(browser, {viewport:{width:1440,height:900}}, allowed);
   page.setDefaultTimeout(6000);
-  const errors = [], requests = [];
-  page.on('pageerror', error => errors.push(error.message));
-  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text().slice(0,150)); });
-  await page.route(/^https?:/, route => {
-    const req = route.request();
-    if (!online || !req.url().startsWith(url) || req.method() !== 'GET') {
-      errors.push('Unexpected ' + req.method() + ' request');
-      return route.abort();
-    }
-    requests.push(req.url());
-    return route.continue();
-  });
+  const checkUnload = async expected => {
+    const prevented = await page.evaluate(() =>
+      !window.dispatchEvent(new Event('beforeunload', {cancelable:true})));
+    assert.equal(prevented, expected, '편집 내용에 따른 이탈 보호');
+  };
   const btn = name => page.getByRole('button', { name, exact:true });
   const ready = () => page.locator('.viewer:not(.empty-workspace) .picture[aria-busy=false] canvas').waitFor();
   const blank = page.locator('.empty-workspace .picture[aria-busy=false] canvas');
@@ -67,6 +60,9 @@ async function verify(browser, url, online) {
   try {
     await page.goto(url);
     await blank.waitFor();
+    assert.equal(await page.title(),'PhotoFrame Web 1.0.1 · 사진 프레임 편집기');
+    assert.equal(await page.locator('h1').textContent(),'PhotoFrame Web');
+    await checkUnload(false);
     assert.equal(await page.locator('img, .thumb, dialog[open]').count(),0);
     assert.equal(await page.locator('.frame-style-options button').count(),6);
     assert.equal(await btn('프레임 예시').count(),0);
@@ -77,6 +73,7 @@ async function verify(browser, url, online) {
     await btn('내 사진 선택').click();
     await (await chooser).setFiles([file]);
     await ready();
+    await checkUnload(true);
     const border = await fingerprint();
     assert.equal(await btn('테두리').getAttribute('aria-pressed'),'true');
     await btn('잡지 표지').click();
@@ -110,15 +107,36 @@ async function verify(browser, url, online) {
     await selector.selectOption('none');
     assert.deepEqual(await fingerprint(),unmarked);
     await selector.selectOption('local:카메라');
+    await page.getByText(/현재 작업에서 사용 중인 로고 · 카메라 1장/).waitFor();
     await mark('#0044ff');
     assert.notDeepEqual(await fingerprint(),a);
-    await page.reload();
+    await title.fill('');
+    const author = page.getByLabel('작가명',{exact:true});
+    await author.fill('하늘'); await author.press('Tab');
+    const marked = await fingerprint();
+    await btn('촬영 정보').click();
+    await page.getByText('촬영 정보 세부 설정',{exact:true}).click();
+    await btn('작가명만').click();
+    await logos();
+    assert.equal(await selector.inputValue(),'none');
+    assert.equal(await author.inputValue(),'하늘');
+    assert.notDeepEqual(await fingerprint(),marked);
+    await btn('실행 취소').click();
+    assert.deepEqual(await fingerprint(),marked);
+    const prompt = page.waitForEvent('dialog').then(async dialog => {
+      await dialog.accept();
+      return dialog.type();
+    });
+    await Promise.all([page.reload(),prompt]);
+    assert.equal(await prompt,'beforeunload');
     await blank.waitFor();
+    await checkUnload(false);
     await btn('세로 띠지').click();
     await logos();
     await title.fill('강릉');
     await title.press('Tab');
     await blank.waitFor();
+    await checkUnload(true);
     assert.equal(await page.locator('.thumb').count(),0);
     await page.locator('.empty-workspace').evaluate((target, jpg) => {
       const dataTransfer = new DataTransfer();
@@ -160,6 +178,7 @@ async function verify(browser, url, online) {
       await logos();
       assert.equal(await selector.count(),0);
     }
+    assert.deepEqual(new Set(requests),allowed);
     assert.equal(requests.filter(url => /\.(?:png|jpe?g|webp)$/i.test(url)).length,0);
     assert.deepEqual(errors,[]);
     console.log(online ? 'HTTP' : 'file', 'PASS', { requests: requests.length, photosBundled:0, layouts:5, undo:true, logos:true });
@@ -172,10 +191,11 @@ async function verify(browser, url, online) {
 
 (async () => {
   mkdirSync('evidence/browser',{recursive:true});
-  const browser = await chromium.launch({channel:'chrome',headless:true});
+  assert.equal(require('../package.json').version,'1.0.1');
+  const browser = await launch();
   try {
     await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
     await verify(browser,'http://127.0.0.1:' + server.address().port + prefix,true);
-    await verify(browser,pathToFileURL(resolve('dist/PhotoFrame-Web.html')).href,false);
+    await verify(browser,standalone,false);
   } finally { server.close(); await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode=1; });

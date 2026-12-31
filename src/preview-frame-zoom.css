@@ -1,0 +1,35 @@
+.preview-frame-detail {
+  display: flex;
+  flex: none;
+  align-self: center;
+  width: calc(100% - 32px);
+  height: clamp(96px, 16vh, 148px);
+  min-width: 0;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+.preview-frame-scroll {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.preview-frame-scroll[data-fit="true"] { overflow: clip; }
+.preview-frame-scroll:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.preview-frame-scroll > span { margin: auto; color: var(--muted); font-size: 12px; }
+.preview-frame-crop { flex: none; margin: auto; position: relative; overflow: clip; }
+.preview-frame-scroll .preview-frame-crop canvas { display: block; width: 100%; height: 100%; }
+.preview-frame-scale { display: grid; align-content: center; gap: 3px; }
+.preview-frame-scale button {
+  min-height: 27px;
+  padding: 0 8px;
+  font-size: 12px;
+  white-space: nowrap;
+  border-radius: 4px;
+  color: var(--muted);
+}
+.preview-frame-scale button[aria-pressed="true"] { color: var(--accent); background: var(--pressed, var(--raised)); }
+.preview-frame-scale button:hover { color: var(--paper); }

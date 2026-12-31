@@ -1,4 +1,4 @@
-# PhotoFrame Web 1.0.0
+# PhotoFrame Web 1.0.1
 
 Node.js 22.23.2, npm 10, Google Chrome 기준입니다. Chrome에서 편집을 검사할 때는 [테스트용 JPEG](../tests/fixture.cjs)를 메모리에서 생성합니다. 예시 사진은 README에서만 사용합니다.
 

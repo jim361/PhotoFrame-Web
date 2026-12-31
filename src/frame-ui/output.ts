@@ -11,6 +11,14 @@ export type FrameOutput = StoredFrameOutput
 
 export const defaultMatteColor = '#000000';
 export const defaultFrameBorderColor = '#000000';
+export const maxPrintDpi = 2400;
+const printMmRange = [.1, 2000] as const;
+type PrintOutput = Extract<StoredFrameOutput, { mode: 'print' }>;
+
+function printPixels({ widthMm, heightMm, dpi }: PrintOutput) {
+  return { width: Math.round(widthMm / 25.4 * dpi), height: Math.round(heightMm / 25.4 * dpi) };
+}
+
 const colorKeys = ['color', 'borderColor'] as const;
 export const frameRatios = [
   { label: '1:1', width: 1, height: 1 },
@@ -84,7 +92,7 @@ export function validateFrameOutput(value: unknown, allowMatte = true): value is
   }
   if (!['ratio', 'print'].includes(mode.value)) return false;
   const ranges = mode.value === 'ratio' ? { width: [.01, 100], height: [.01, 100] }
-    : { widthMm: [.1, 2000], heightMm: [.1, 2000], dpi: [1, 2400] };
+    : { widthMm: printMmRange, heightMm: printMmRange, dpi: [1, maxPrintDpi] };
   const keys = Object.keys(ranges);
   if (sizeKeyCount !== keys.length + 1) return false;
   for (const key of keys) {
@@ -94,17 +102,65 @@ export function validateFrameOutput(value: unknown, allowMatte = true): value is
       || field.value < min || field.value > max || (key === 'dpi' && !Number.isInteger(field.value))) return false;
   }
   if (mode.value === 'print') {
-    const output = value as Extract<FrameOutput, { mode: 'print' }>;
-    if (Math.round(output.widthMm / 25.4 * output.dpi) < 1 || Math.round(output.heightMm / 25.4 * output.dpi) < 1) return false;
+    const { width, height } = printPixels(value as PrintOutput);
+    if (width < 1 || height < 1) return false;
   }
   return true;
 }
 
 export const validFrameOutput = validateFrameOutput;
 
-export function frameOutputPixels(output: Extract<StoredFrameOutput, { mode: 'print' }>) {
+export function frameOutputPixels(output: PrintOutput) {
   if (!validateFrameOutput(output, false) || output.mode !== 'print') throw new Error('출력 mm·DPI 규격이 올바르지 않습니다.');
-  return { width: Math.round(output.widthMm / 25.4 * output.dpi), height: Math.round(output.heightMm / 25.4 * output.dpi) };
+  return printPixels(output);
+}
+
+// Search rounded pixel sizes, including narrow sheets whose first few DPIs round to zero.
+function highestPrintDpi(output: PrintOutput) {
+  let low = 1, high = maxPrintDpi;
+  let best: number | undefined;
+  while (low <= high) {
+    const dpi = Math.floor((low + high) / 2);
+    const { width, height } = printPixels({ ...output, dpi });
+    if (width < 1 || height < 1) low = dpi + 1;
+    else if (validFinishedFrameSize(width, height)) {
+      best = dpi;
+      low = dpi + 1;
+    } else high = dpi - 1;
+  }
+  return best;
+}
+
+// Older work can still open and preview an oversized sheet. Only new edits must fit at full size.
+export function inspectPrintOutput(output: PrintOutput) {
+  const { widthMm, heightMm, dpi } = output;
+  if (![widthMm, heightMm].every(mm => mm >= printMmRange[0] && mm <= printMmRange[1])) {
+    return { warning: '가로와 세로를 각각 0.1~2000 mm 사이로 입력해 주세요.' };
+  }
+  if (!Number.isInteger(dpi) || dpi < 1 || dpi > maxPrintDpi) {
+    return { warning: `DPI는 1~${maxPrintDpi} 사이의 정수여야 합니다.`, suggestedDpi: highestPrintDpi(output) };
+  }
+  const pixels = printPixels(output);
+  const { width, height } = pixels;
+  if (width < 1 || height < 1) {
+    return { warning: '계산한 각 변은 1 px 이상이어야 합니다.', suggestedDpi: highestPrintDpi(output) };
+  }
+  if (validFinishedFrameSize(width, height)) return { pixels };
+
+  const edge = Math.max(width, height);
+  const total = width * height;
+  const limits = [];
+  if (edge > maxFrameEdge) limits.push(`긴 변 ${edge.toLocaleString('ko-KR')}px(한도 ${maxFrameEdge.toLocaleString('ko-KR')}px)`);
+  if (total > maxFramePixels) limits.push(`총 ${total.toLocaleString('ko-KR')}화소(한도 ${maxFramePixels.toLocaleString('ko-KR')}화소)`);
+  const warning = `출력 한도를 초과했습니다. ${limits.join(' · ')}.`;
+  // Offer a conservative tenth of a millimetre at the current DPI when one side alone can fix it.
+  const shortenWidth = edge > maxFrameEdge ? width >= height : width < height;
+  const fixed = shortenWidth ? height : width;
+  const allowed = Math.min(maxFrameEdge, Math.floor(maxFramePixels / fixed));
+  const mm = Math.floor(allowed * 254 / dpi) / 10;
+  const sizeHint = fixed <= maxFrameEdge && mm >= printMmRange[0]
+    ? ` ${dpi} DPI를 유지하려면 ${shortenWidth ? '가로' : '세로'}를 ${mm} mm로 줄여 주세요.` : '';
+  return { pixels, warning: warning + sizeHint, suggestedDpi: highestPrintDpi(output) };
 }
 
 /** Fit the existing design into the finished canvas, never enlarge the photo or crop the design. */

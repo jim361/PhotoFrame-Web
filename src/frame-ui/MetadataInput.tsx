@@ -1,4 +1,4 @@
-import { capturePanelEdit } from './captureValues';
+import { capturePanelEdit, hasCaptureSelection } from './captureValues';
 import { useId } from 'react';
 import { useFrameTextInput } from './useFrameTextInput';
 import { frameMetadataState, metadataInputValue, parseMetadataInput } from './metadataOverrides';
@@ -19,12 +19,16 @@ export function metadataEditPatch(edit: DesignFrameSettings, field: MetadataOver
   const parsed = parseMetadataInput(field, text);
   if ('error' in parsed) throw new Error(parsed.error);
   const previous = frameMetadataState(edit, metadata)[field];
+  const initialSelection = !hasCaptureSelection(edit);
   edit = capturePanelEdit(edit);
   const design = { ...edit.frameDesign, metadataOverrides: { ...edit.frameDesign?.metadataOverrides, [field]: parsed.value } as FrameMetadataOverrides };
   const selected = designOptions(edit).fields;
   if (design.fields) design.fields = [...design.fields];
   const visibleField: InformationField = field === 'focalLength35mm' ? 'focalLength' : field;
-  if (!previous.manual && previous.value === undefined && parsed.value !== null && (typeof parsed.value !== 'string' || parsed.value.trim()) && !selected.includes(visibleField)) design.fields = [...selected, visibleField];
+  if (initialSelection && !previous.manual && previous.value === undefined && parsed.value !== null
+    && (typeof parsed.value !== 'string' || parsed.value.trim()) && !selected.includes(visibleField)) {
+    design.fields = [...selected, visibleField];
+  }
   if (field === 'focalLength35mm' && parsed.value !== null) design.focalLength = 'equivalent';
   if (field === 'focalLength' && parsed.value !== null) design.focalLength = 'actual';
   return { frameDesign: design };

@@ -10,6 +10,7 @@ import type { DesignFrameSettings } from './settings';
 import type { frameContent } from './content';
 import type { FrameOutputLayout } from './output';
 import type { FooterText, FramePreviewCapture } from './previewCapture';
+import { captureBlurContrast } from './previewCapture.ts';
 
 type Rect = FrameOutputLayout['drawRect'];
 type Point = Pick<Rect, 'x' | 'y'>;
@@ -63,6 +64,8 @@ export function paintSocialFrame(ctx: CanvasRenderingContext2D, geometry: FrameO
     width: box.width / geometry.width, height: box.height / geometry.height,
   });
   if (capture) capture.footerLayout = { bounds: normalized(bounds), elements: [] };
+  const blurFields: Parameters<typeof captureBlurContrast>[3][number][] = [];
+  const pendingText: { run: Run; delta: Point }[] | undefined = capture && !vertical ? [] : undefined;
 
   function withClip(slot: Rect, paint: () => void) {
     ctx.save();
@@ -71,6 +74,11 @@ export function paintSocialFrame(ctx: CanvasRenderingContext2D, geometry: FrameO
       ctx.rect(slot.x, slot.y, slot.width, slot.height);
       ctx.clip();
       paint();
+      if (pendingText && capture?.footerLayout) {
+        // Read all fields before even the first glyph or its shadow can affect another field.
+        captureBlurContrast(ctx, capture.footerLayout, edit, blurFields, ink);
+        for (const { run, delta } of pendingText) paintText(run, delta);
+      }
     } finally { ctx.restore(); }
   }
 
@@ -79,14 +87,16 @@ export function paintSocialFrame(ctx: CanvasRenderingContext2D, geometry: FrameO
     return hasMoved(delta) ? delta : stationary;
   }
 
-  function handle(id: FooterText | 'logo', text: string, box: Rect, slot: Rect, delta: Point, actualScale?: number) {
+  function handle(id: FooterText | 'logo', text: string, box: Rect, slot: Rect, delta: Point, actualScale?: number, weight = 400) {
     if (!capture?.footerLayout) return;
     const visible = intersect(slot, offsetDecoration(box, delta));
     if (visible.width <= 0 || visible.height <= 0) return;
     const block = id === 'lens' || id === 'settings' || id === 'dateTime' ? 'captureDetails' : id;
     const reduced = id !== 'logo' && actualScale !== undefined && actualScale < textScale(id) * .995;
-    capture.footerLayout.elements.push({ id, text, block, box: normalized(visible), slot: normalized(slot),
+    const elements = capture.footerLayout.elements;
+    elements.push({ id, text, block, box: normalized(visible), slot: normalized(slot),
       ...(reduced && { sizeFitted: true, fittedSize: actualScale * 100 }) });
+    if (!vertical && id !== 'logo') blurFields.push({ id, box: visible, weight, element: elements[elements.length - 1] });
   }
 
   function fit(text: string, box: Rect, size: number, weight: number, align: CanvasTextAlign, factor = scale): Run {
@@ -118,6 +128,11 @@ export function paintSocialFrame(ctx: CanvasRenderingContext2D, geometry: FrameO
   }
 
   function draw(run: Run, delta = stationary) {
+    if (pendingText) pendingText.push({ run, delta });
+    else paintText(run, delta);
+  }
+
+  function paintText(run: Run, delta: Point) {
     textStyle(run);
     ctx.fillText(run.text, run.x + delta.x, run.y + delta.y, run.maxWidth);
   }
@@ -161,7 +176,7 @@ export function paintSocialFrame(ctx: CanvasRenderingContext2D, geometry: FrameO
         x: turn.origin.x + local.y, y: turn.origin.y - local.x - local.width, width: local.height, height: local.width,
       };
       const delta = position(id, box, slot);
-      handle(id, text, box, slot, delta);
+      handle(id, text, box, slot, delta, undefined, weight);
       const item = { start, end, fragment, delta };
       start = end + separator.length;
       return item;
@@ -202,7 +217,7 @@ export function paintSocialFrame(ctx: CanvasRenderingContext2D, geometry: FrameO
       return;
     }
     const letters = Array.from(title);
-    const cell = Math.min((slot.height - slot.width * .3) / letters.length, slot.width * .55 * scale);
+    const cell = Math.min((slot.height - Math.min(slot.width * .3, slot.height * .3)) / letters.length, slot.width * .55 * scale);
     if (cell <= 0) return;
     const y = slot.y + (slot.height - letters.length * cell) / 2;
     capture?.lines.push({ text: title, align: 'center' });
@@ -265,7 +280,7 @@ export function paintSocialFrame(ctx: CanvasRenderingContext2D, geometry: FrameO
       if (join && !previousMoved && delta === stationary) draw(join);
       previousMoved = delta !== stationary;
       fitted ||= item.size < base * textScale(id) * .995;
-      handle(id, text, box, slot, delta, item.size / base);
+      handle(id, text, box, slot, delta, item.size / base, weight);
       capture?.lines.push({ text, align });
       draw(item, delta);
     });

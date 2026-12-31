@@ -10,7 +10,24 @@ type Action =
   | { type: 'patch'; id: string; patch: Partial<Photo['edit']> }
   | { type: 'draft'; patch: Partial<Photo['edit']> }
   | { type: 'batch'; photos: Photo[]; focusId?: string }
+  | RestoreSettings
   | { type: 'undo' | 'redo' };
+
+export type RestoreSettings = { type: 'restoreSettings'; expected: Session; edits: Photo['edit'][]; variants?: { index: number; id: string; number: number }[] };
+
+// Symbol survives immutable photo spreads but never enters JSON. Keep only a
+// reference to the file already opened in this tab, never a path or extra copy.
+const source = Symbol('openedFile');
+export function withSource(photo: Photo, file: File) {
+  return { ...photo, [source]: file };
+}
+export function sourceFile(photo: Photo) {
+  return (photo as Photo & { [source]?: File })[source];
+}
+
+export function needsProtection(state: Session, temporaryLogos: boolean, pending: boolean) {
+  return !!(state.photos.length || state.draft || temporaryLogos || pending);
+}
 
 export function session(photos: Photo[] = [], selected = photos[0]?.id): Session {
   return { photos, selected, back: [], forward: [] };
@@ -30,6 +47,26 @@ export function reduce(state: Session, action: Action): Session {
   const { photos, selected, draft, back, forward } = state;
   const current = { photos, selected, draft };
   switch (action.type) {
+    case 'restoreSettings': {
+      if (state !== action.expected) return state;
+      if (action.variants) {
+        const rows = action.variants;
+        if (!photos.length || rows.length !== action.edits.length || rows.length > 512
+          || new Set(rows.map(row => row.id)).size !== rows.length
+          || rows.some(row => !photos[row.index]) || photos.some(photo => !rows.some(row => row.id === photo.id))) return state;
+        const restored = rows.map(({ index, id, number }, i) => {
+          const photo = photos[index];
+          const name = id === photo.id ? photo.name : photo.name.replace(/(\.[^.]+)?$/, ' (시안 ' + number + ')$1');
+          return { ...photo, id, name, edit: action.edits[i] };
+        });
+        return { photos: restored, selected, back: [...back.slice(-49), current], forward: [] };
+      }
+      if (action.edits.length !== (photos.length || 1)) return state;
+      const restored = photos.length
+        ? { photos: photos.map((photo, index) => ({ ...photo, edit: action.edits[index] })), selected }
+        : { photos, selected, draft: action.edits[0] };
+      return { ...restored, back: [...back.slice(-49), current], forward: [] };
+    }
     case 'add': {
       if (!action.photos.length) return state;
       // Import is not an edit. Rebase both stacks so undo never loses a newly opened file.

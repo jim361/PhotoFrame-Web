@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { Download, X } from 'lucide-react';
 import { FrameMark } from './Loading';
@@ -6,7 +6,9 @@ import { ProofGrid } from './ProofGrid';
 import { ExportPresets, minimumEdge, validEdge } from './exportPresets';
 import { download, exportError, makeZip, measureOutput, outputPhotos, renderFile } from './exportRender';
 import type { ExportSettings, RenderedFile, Size } from './exportRender';
+import { partName, type ZipPart } from './zipPart';
 import { frameRatios } from './frame-ui/output';
+import { logoSnapshot, subscribeLogos } from './frame-ui/localLogos';
 import { maxFrameEdge, maxFramePixels } from './photoLimits';
 import { outputName } from './photos';
 import type { Photo } from './photos';
@@ -22,11 +24,14 @@ type Props = {
   current: Photo;
   photos: Photo[];
   initialIds?: string[];
+  pendingIds?: string[];
+  onRequested: (message: string) => void;
   summary?: BatchSummary;
   previewIds?: string[];
   close: () => void;
 };
 type Scope = 'current' | 'gallery' | 'changed' | 'all' | 'custom';
+const capacity = (bytes: number) => (bytes / 1048576).toFixed(2) + ' / 256MiB';
 type Check = {
   photos: Photo[];
   settings: ExportSettings;
@@ -80,10 +85,14 @@ function selectedIds(photos: Photo[], ids: string[]) {
   return photos.filter(item => selected.has(item.id)).map(item => item.id);
 }
 
-export function ExportDialog({ current, photos, initialIds, summary, previewIds, close }: Props) {
+export function ExportDialog({ onRequested, pendingIds = [], current, photos, initialIds, summary, previewIds, close }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const saving = useRef<AbortController | null>(null);
   const [completed, setCompleted] = useState<number>();
+  const [bytes, setBytes] = useState(0);
+  const [start, setStart] = useState(0);
+  const [part, setPart] = useState<ZipPart>();
+  const [requested, setRequested] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -111,10 +120,13 @@ export function ExportDialog({ current, photos, initialIds, summary, previewIds,
     : maxEdge < minimumEdge(outerRatio) ? `선택한 비율에는 출력 긴 변이 최소 ${minimumEdge(outerRatio)}px 필요합니다.` : '';
   const settings = useMemo(() => edgeError ? undefined : { format, quality, outerRatio, maxEdge },
     [format, quality, outerRatio, maxEdge, edgeError]);
-  const checked = useOutputCheck(chosen, settings);
+  const logos = useSyncExternalStore(subscribeLogos, logoSnapshot);
+  const checked = useOutputCheck(chosen, logos.busy ? undefined : settings);
   const prepared = checked?.prepared;
-  const blocked = !chosen.length || !checked || !!checked.issues.size;
+  const pendingPhoto = chosen.find(p => pendingIds.includes(p.id));
+  const blocked = !!pendingPhoto || !chosen.length || !checked || !!checked.issues.size;
   const busy = completed !== undefined;
+  const splitting = !!part || start > 0;
   const zip = chosen.length > 1;
 
   useEffect(() => {
@@ -126,7 +138,13 @@ export function ExportDialog({ current, photos, initialIds, summary, previewIds,
       element.close();
     };
   }, []);
-  useEffect(() => { setError(''); setNotice(''); }, [chosen, settings]);
+  useEffect(() => {
+    setError('');
+    setNotice('');
+    setPart(undefined);
+    setRequested(false);
+    setStart(0);
+  }, [chosen, settings]);
 
   function choose(scope: Scope, ids: string[]) {
     setSelection({ scope, ids: new Set(ids) });
@@ -146,35 +164,58 @@ export function ExportDialog({ current, photos, initialIds, summary, previewIds,
     if (edge !== undefined) setCustom(String(edge));
   }
   function cancel() {
-    if (!saving.current) return close();
+    if (!saving.current) {
+      if (splitting && !(requested && part?.end === chosen.length) &&
+        !window.confirm('분할 저장이 끝나지 않았습니다. 남은 사진을 저장하지 않고 닫을까요?')) return;
+      return close();
+    }
     saving.current.abort();
     setCancelling(true);
   }
-  async function save() {
+  function requestPart(bundle: ZipPart) {
+    try {
+      download(bundle.blob, partName(bundle));
+      setRequested(true);
+      setError('');
+    } catch (reason) { setError(exportError(reason)); }
+  }
+  async function save(offset = 0) {
     if (blocked || !settings || saving.current) return;
     const abort = new AbortController();
     saving.current = abort;
     setError('');
     setNotice('');
-    setCompleted(0);
-    let index = 0;
+    setPart(undefined);
+    setRequested(false);
+    setStart(offset);
+    setBytes(0);
+    setCompleted(offset);
+    let index = offset;
     try {
       if (zip) {
-        const archive = await makeZip(chosen, settings, abort.signal, count => {
+        const archive = await makeZip(chosen, settings, abort.signal, (count, total) => {
           index = count;
+          setBytes(total);
           // The last progress update would otherwise be batched with closing the dialog.
           if (count === chosen.length) flushSync(() => setCompleted(count));
           else setCompleted(count);
-        });
+        }, offset);
         abort.signal.throwIfAborted();
-        download(archive, 'PhotoFrame.zip');
+        if (offset || archive.end < chosen.length) {
+          setPart(archive);
+          return;
+        }
+        download(archive.blob, 'PhotoFrame.zip');
       } else if (prepared) {
         download(prepared.blob, outputName(chosen[0].name, format));
       }
+      onRequested(chosen.length + '장 · ' + (zip ? 'PhotoFrame.zip' : outputName(chosen[0].name, format)) + ' 다운로드를 요청했습니다. 받은 파일을 확인하세요.');
       close();
     } catch (reason) {
       if (saving.current !== abort) return;
-      if (abort.signal.aborted) setNotice('출력을 취소했습니다. 다운로드한 파일이 없습니다.');
+      if (abort.signal.aborted) setNotice(offset
+        ? '이번 묶음을 취소했습니다. ' + (offset + 1) + '번부터 다시 준비할 수 있습니다.'
+        : '출력을 취소했습니다. 다운로드한 파일이 없습니다.');
       else setError((chosen[index] ? chosen[index].name + ' · ' : '') + exportError(reason));
     } finally {
       if (saving.current === abort) {
@@ -190,10 +231,10 @@ export function ExportDialog({ current, photos, initialIds, summary, previewIds,
     <header>
       <h2 id="download-title">사진 내보내기</h2>
       <span className="export-count">{chosen.length}장</span>
-      <button onClick={close} disabled={busy} aria-label="닫기"><X size={20}/></button>
+      <button onClick={cancel} disabled={busy} aria-label="닫기"><X size={20}/></button>
     </header>
     <div className="export-body">
-      <fieldset className="export-scopes" disabled={busy}>
+      <fieldset className="export-scopes" disabled={busy || splitting}>
         <legend className="sr-only">저장 범위</legend>
         <button aria-pressed={selection.scope === 'current'} onClick={() => choose('current', [current.id])}>현재 사진 <span aria-hidden="true">1장</span></button>
         {!!gallery.length && <button aria-pressed={selection.scope === 'gallery'} onClick={() => choose('gallery', gallery)}>
@@ -210,7 +251,7 @@ export function ExportDialog({ current, photos, initialIds, summary, previewIds,
         선택 {summary.targets.length + sourceCount}장 · 기준 {sourceCount}장 · 이미 동일 {summary.targets.length - summary.changed.length}장 · 변경 {summary.changed.length}장
       </p>}
       <div className="export-columns">
-        <fieldset disabled={busy} className="export-settings">
+        <fieldset disabled={busy || splitting} className="export-settings">
           <legend>파일 설정</legend>
           <div className="export-fields">
             <div>파일 형식
@@ -219,7 +260,7 @@ export function ExportDialog({ current, photos, initialIds, summary, previewIds,
                   onClick={() => setFormat(item)}>{item.toUpperCase()}</button>)}
               </div>
             </div>
-            <label>바깥 여백 비율
+            <label>이번 파일만 여백 추가
               <select id="export-outer-ratio" value={outerRatio} onChange={event => setOuterRatio(event.target.value)}>
                 <option value="">현재 프레임 비율</option>
                 {frameRatios.map(({ label }) => <option key={label} value={label}>{label}</option>)}
@@ -253,8 +294,8 @@ export function ExportDialog({ current, photos, initialIds, summary, previewIds,
             </details>
           </div>
         </fieldset>
-        <fieldset disabled={busy} className="export-photos">
-          <legend>사진 선택 <span aria-live="polite">{chosen.length} / {photos.length}</span></legend>
+        <fieldset disabled={busy || splitting} className="export-photos">
+          <legend>사진 선택 <span aria-live="polite">{chosen.length} / {photos.length} · 현재 사진 {selection.ids.has(current.id) ? '포함' : '제외'}</span></legend>
           <div className="export-list">
             {photos.map(photo => {
               const dimensions = checked?.sizes.get(photo.id);
@@ -273,7 +314,8 @@ export function ExportDialog({ current, photos, initialIds, summary, previewIds,
         <section className="export-preview">
           <h3>미리보기</h3>
           <div className="export-previews">
-            {!chosen.length ? <p>저장할 사진을 선택하세요.</p>
+            {pendingPhoto ? <p role="alert">{pendingPhoto.name}의 출력 규격을 먼저 적용하거나 변경을 취소하세요.</p>
+              : !chosen.length ? <p>저장할 사진을 선택하세요.</p>
               : !settings ? <p>긴 변을 확인해 주세요.</p>
               : !checked ? <p role="status" className="pending-render"><FrameMark/>사진별 출력 조건 확인 중…</p>
               : busy ? <p className="pending-render"><FrameMark/>파일 준비 중</p>
@@ -286,19 +328,33 @@ export function ExportDialog({ current, photos, initialIds, summary, previewIds,
         </section>
       </div>
     </div>
-    <footer>
+    <footer data-split={splitting || undefined}>
       <div className="export-feedback">
         {busy ? <>
-          <span role="status">{cancelling ? '취소 중…' : completed === chosen.length ? 'ZIP 만드는 중' : '사진 준비 중'} · {completed} / {chosen.length}장 {chosen[completed]?.name}</span>
+          <span role="status">{cancelling ? '취소 중…' : completed === chosen.length ? 'ZIP 만드는 중' : '사진 준비 중'} · {completed} / {chosen.length}장 {zip && '· 이번 ZIP ' + capacity(bytes)} {chosen[completed]?.name}</span>
           <progress aria-label="준비한 사진 수" value={completed} max={chosen.length}/>
         </> : error || checked?.issues.size ? <span role="alert" className="frame-warning">
           {error || ('출력할 수 없는 사진 ' + checked?.issues.size + '장 · 설정을 변경하거나 해당 사진의 선택을 해제하세요.')}
-        </span> : <span role="status">{notice || (zip ? '목록 순서대로 번호를 붙여 ZIP으로 저장합니다.' : '원본은 그대로 두고 새 파일로 저장합니다.')}</span>}
+        </span> : part ? <span role="status">
+          {part.end < chosen.length && '한도에 따라 분할합니다. '}
+          {partName(part)} · {part.end - part.start}장 · {capacity(part.bytes)} · 남은 사진 {chosen.length - part.end}장.
+          {requested ? ' 다운로드를 요청했습니다. 받은 파일을 확인하세요.' : ' 분할 저장하거나 범위를 줄이세요.'}
+        </span> : <span role="status">{notice || (zip ? '목록 순서대로 번호를 붙입니다. 256MiB를 넘으면 분할 저장할 수 있습니다.' : '원본은 그대로 두고 새 파일로 저장합니다.')}</span>}
+        {!busy && splitting && <span>{start > 0 && start + '번까지 받음 확인 · '}범위를 다시 선택하면 {start + 1}번부터 {chosen.length - start}장이 선택되고 번호가 1부터 다시 시작됩니다.</span>}
       </div>
       {busy ? <button className="secondary-button" disabled={cancelling} onClick={cancel}>출력 취소</button>
+        : splitting ? <>
+          <button className="secondary-button" onClick={() => choose('custom', chosen.slice(start).map(item => item.id))}>범위 다시 선택</button>
+          {part && <button className={requested ? 'secondary-button' : 'primary-button'} onClick={() => requestPart(part)}>
+            {requested ? '다시 다운로드' : '분할 ZIP 다운로드'}</button>}
+          {!part ? <button className="primary-button" onClick={() => save(start)}>{start + 1}번부터 재시도</button>
+            : requested && (part.end < chosen.length
+              ? <button className="primary-button" onClick={() => save(part.end)}>받음 확인 · {part.end + 1}번부터 준비</button>
+              : <button className="primary-button" onClick={close}>받음 확인 · 닫기</button>)}
+        </>
         : <>
           <button className="secondary-button" onClick={close}>취소</button>
-          <button className="primary-button" disabled={blocked} onClick={save}>
+          <button className="primary-button" disabled={blocked} onClick={() => save()}>
             <Download size={16}/>{zip ? 'ZIP 다운로드' : '사진 다운로드'}
           </button>
         </>}

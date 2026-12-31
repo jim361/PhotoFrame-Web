@@ -61,7 +61,7 @@ export function usePlacement(photo: PreviewSource, updateFrame: (patch: Partial<
     document.querySelector<HTMLButtonElement>(`.frame-footer-hit[data-frame-element="${selected}"]`)?.focus({ preventScroll: true });
   }
   function moveFooterBlocks(positions: FooterPositions) {
-    if (!editing || !fresh) return;
+    if (!editing) return;
     updateFrame({ frameDesign: withFooterPositions(photo.edit, positions) });
   }
 
@@ -131,7 +131,8 @@ export function usePlacement(photo: PreviewSource, updateFrame: (patch: Partial<
       updateFrame({ frameDesign: Object.keys(design).length ? design : undefined });
     }
   }
-  const overlay = (crop?: FooterRect) => editing && <FooterOverlay crop={crop} preview={frameCapture?.footerLayout} selected={footerSelection}
+  // Only the focused handle can continue a move while a fresh capture is pending.
+  const overlay = (crop?: FooterRect) => editing && <FooterOverlay key={photo.edit.frame} crop={crop} preview={frameCapture?.footerLayout} selected={footerSelection}
     moveGroup={moveGroup} select={setSelected} showGuides={footerGuides} move={moveFooterBlocks} />;
   const inspector = editing && <FooterStyleControls custom={hasCustomPlacement}
           showGuides={footerGuides} setShowGuides={showFooterGuides}
@@ -161,5 +162,5 @@ export function usePlacement(photo: PreviewSource, updateFrame: (patch: Partial<
             ? () => setLogoSize(frameLogoSize(photo.edit)) : undefined}
           paletteEditor={footerSelection === 'palette' && <PaletteControls edit={photo.edit} update={updateFrame} />}
           restore={restoreFooterPlacement} applyStyle={styleFooterText} />;
-  return { overlay, inspector, clearSelection: () => setSelected(undefined) };
+  return { overlay, inspector, footerSelection, clearSelection: () => setSelected(undefined) };
 }

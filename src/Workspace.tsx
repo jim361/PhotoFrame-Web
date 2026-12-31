@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Columns2, Expand, ImagePlus, LoaderCircle, Maximize, Minus, Move, PanelBottom, Plus } from 'lucide-react';
 import { Inspector } from './Inspector';
 import PreviewFrameDetail from './PreviewFrameDetail';
@@ -62,7 +62,7 @@ export function Workspace({ logoRevision, photo, view, setView, update, openExpo
   const editing = view === 'placement' && photo.edit.frame !== 'none';
   const hasElements = !!result?.capture.footerLayout?.elements.length;
   const showPlacement = editing && hasElements;
-  const { inspector, overlay, clearSelection } = usePlacement(photo, update, result?.capture, fresh, editing);
+  const { inspector, overlay, footerSelection, clearSelection } = usePlacement(photo, update, result?.capture, fresh, editing);
   function changeView(next: FrameView) {
     if (next === 'placement' && view !== next) {
       previousView.current = view;
@@ -87,8 +87,8 @@ export function Workspace({ logoRevision, photo, view, setView, update, openExpo
   const matte = !original && geometry && output ? frameMatteBounds(geometry) : undefined;
   const cropped = inside ? matte : undefined;
   const hasContent = hasElements || !!result?.capture.lines.length || !!result?.capture.logo;
-  const footer = !original && geometry && hasContent && !['none','vertical-band'].includes(photo.edit.frame)
-    ? frameFooterBounds(geometry) : undefined;
+  const footer = useMemo(() => !original && geometry && hasContent && !['none','vertical-band'].includes(photo.edit.frame)
+    ? frameFooterBounds(geometry) : undefined, [original, geometry, hasContent, photo.edit.frame]);
   const margin = matte && geometry && (geometry.width-matte.width > geometry.height-matte.height
     ? '좌우 여백 '+Math.round(100*(1-matte.width/geometry.width))+'%'
     : '상하 여백 '+Math.round(100*(1-matte.height/geometry.height))+'%');
@@ -96,6 +96,9 @@ export function Workspace({ logoRevision, photo, view, setView, update, openExpo
   const fit = Math.min(Math.max(1,space[0]-40)/w,Math.max(1,space[1]-32)/h);
   const width = pixel ? w/scale : Math.max(1,Math.round(w*fit*zoom));
   const height = pixel ? h/scale : Math.max(1,Math.round(h*fit*zoom));
+  const display = cropped && geometry
+    ? { width: width * geometry.width / cropped.width, height: height * geometry.height / cropped.height }
+    : { width, height };
   // Leave room for pointer anchoring even on the shorter side of a portrait.
   const panSpace = !pixel && zoom > 1 ? {
     paddingInline: Math.max(40, (space[0] - w*fit) / 2),
@@ -155,6 +158,12 @@ export function Workspace({ logoRevision, photo, view, setView, update, openExpo
     function key(e: KeyboardEvent) {
       if (e.isComposing || e.defaultPrevented || document.querySelector('dialog[open]') ||
           (e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]')) return;
+      // After undo or a toolbar click the selection can outlive focus on the handle.
+      if (footerSelection && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+        && !(e.target as HTMLElement).closest('.controls-panel,.frame-footer-overlay,.preview-frame-detail')) {
+        e.preventDefault();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         switch(e.key) {
           case '0': fitPhoto(); break;
@@ -181,13 +190,13 @@ export function Workspace({ logoRevision, photo, view, setView, update, openExpo
     box.addEventListener('wheel',wheel,{passive:false});
     window.addEventListener('keydown',key,true);
     return () => { box.removeEventListener('wheel',wheel); window.removeEventListener('keydown',key,true); };
-  }, [expanded,before,pixel,editing,locked,geometry,view]);
+  }, [expanded,before,pixel,editing,locked,geometry,view,footerSelection]);
   const message = result?.capture.error || result?.warnings[0] || (result?.capture.footerOverflow && '글자나 로고가 프레임을 벗어납니다.');
   return <>
     <section className={selectPhoto ? 'viewer empty-workspace' : 'viewer'} data-expanded={expanded} aria-label="사진 미리보기">
       <div className="meta"><strong title={photo.name}>{photo.name}</strong>
         {!selectPhoto && <span className="refresh-note">새로고침하면 사진과 편집 이력이 사라집니다.</span>}
-        {margin && output && <span className="matte-size">{output.mode !== 'print' && output.width+':'+output.height+' · '}{margin}</span>}
+        {margin && output && <span className="matte-size" title="현재 구도를 유지하고 바깥 여백으로 비율을 맞춥니다.">{output.mode !== 'print' && output.width+':'+output.height+' · '}{margin}</span>}
         {!selectPhoto && <span>{photo.width+' × '+photo.height+' px'}</span>}
       </div>
       <div className="stage" ref={viewport} data-zoomed={pixel || zoom > 1} onDoubleClick={fitPhoto}
@@ -204,7 +213,7 @@ export function Workspace({ logoRevision, photo, view, setView, update, openExpo
           <div className="picture" ref={picture} style={{ width, height, overflow:cropped?'hidden':undefined }} aria-busy={!fresh}>
             <div className="composed" hidden={original} style={cropped && geometry ? {
               position:'absolute',left:-width*cropped.x/cropped.width,top:-height*cropped.y/cropped.height,
-              width:width*geometry.width/cropped.width,height:height*geometry.height/cropped.height,
+              ...display,
             } : undefined}>
               <div className="render" ref={host}/>{!original && showPlacement && !locked && overlay()}
               {selectPhoto && !showPlacement && <div className="photo-invite" style={invite}>
@@ -221,7 +230,7 @@ export function Workspace({ logoRevision, photo, view, setView, update, openExpo
       {(pixel || zoom > 1) && <span className="stage-corner">{pixel
         ? '원배율 고정 · 드래그·방향키로 이동 · Esc 맞춤' : '드래그로 이동 · 두 번 클릭해 맞춤'}</span>}
       {footerOpen && footer && <PreviewFrameDetail id="footer-detail" source={source} frame={geometry} footer={footer}
-        raster={result?.raster} overlay={showPlacement && !locked ? overlay : undefined}/>}
+        raster={result?.raster} display={display} overlay={showPlacement && !locked ? overlay : undefined}/>}
       {!fresh && !original && <div role="status" className="pending-render"><LoaderCircle size={17} className="spin"/>미리보기 준비 중</div>}
       {fresh && message && !original && <div className="preview-notice" role="alert">{message}</div>}
       <div className="tools">

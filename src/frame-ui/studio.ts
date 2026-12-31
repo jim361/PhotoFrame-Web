@@ -26,6 +26,7 @@ export type StudioOptions = {
   signature?: 'line' | 'split' | 'center' | 'double' | 'free'; flip?: boolean; logoGap?: number;
   divider?: boolean; dividerColor?: string; dividerWidth?: number; dividerLength?: number;
   printAlign?: 'left' | 'center' | 'right';
+  coverTitleMode?: 'linked' | 'separate'; subtitleX?: number; subtitleY?: number;
   subtitle?: string; subtitleSize?: number; headingSize?: number; coverMargin?: number; coverInfoLine?: boolean;
 };
 
@@ -45,6 +46,7 @@ const blurTextSizeRules = {
 
 const margin = range(0, 60);
 const rules = {
+  coverTitleMode: choice('linked', 'separate'), subtitleX: range(0, 100), subtitleY: range(0, 100),
   paletteSize: size, paletteCount: (x: unknown) => Number.isInteger(x) && range(3, 7)(x), paletteGap: range(0, 100),
   paletteDirection: choice('horizontal', 'vertical'), paletteShape: choice('square', 'rounded', 'circle'),
   blur: range(0, 100), brightness: range(0, 200), saturation: range(0, 200),
@@ -65,6 +67,8 @@ const rules = {
 
 export function validStudioOptions(value: unknown, frame?: string): value is StudioOptions {
   return validFields(value, rules)
+    && (frame === undefined || frame === 'magazine' ||
+      !['coverTitleMode', 'subtitleX', 'subtitleY'].some(key => Object.hasOwn(value, key)))
     && (frame === undefined || frame === 'blurred-print' || !Object.hasOwn(value, 'blurTextSizes'))
     && (frame === undefined || frame === 'magazine' || !Object.hasOwn(value, 'coverInfoLine'));
 }
@@ -74,10 +78,32 @@ export function studioOptions(edit: Frame): StudioOptions {
 }
 
 export function resetStudio(edit: Frame): FrameDesign | undefined {
-  if (edit.frame === 'none' || !edit.frameDesign?.studio?.[edit.frame]) return edit.frameDesign;
-  const { studio, ...rest } = edit.frameDesign;
+  // The cover text belongs to the photo even when all its formatting is reset.
+  const subtitle = edit.frame === 'magazine' ? studioOptions(edit).subtitle : undefined;
+  return replaceStudioOptions(edit, subtitle === undefined ? undefined : { subtitle });
+}
+
+export function resetCoverPositions(edit: Frame): Pick<DesignFrameSettings, 'frameDesign'> {
+  if (edit.frame !== 'magazine') return { frameDesign: edit.frameDesign };
+  const patch = studioPatch(edit, { coverTitleMode: undefined, subtitleX: undefined, subtitleY: undefined });
+  const design = patch.frameDesign;
+  if (!design?.regionPositions?.magazine?.caption) return patch;
+  const { regionPositions, ...rest } = design;
+  const regions = { ...regionPositions };
+  const cover = { ...regions.magazine };
+  delete cover.caption;
+  if (Object.keys(cover).length) regions.magazine = cover;
+  else delete regions.magazine;
+  if (Object.keys(regions).length) return { frameDesign: { ...rest, regionPositions: regions } };
+  return { frameDesign: Object.keys(rest).length ? rest : undefined };
+}
+
+function replaceStudioOptions(edit: Frame, options?: StudioOptions): FrameDesign | undefined {
+  if (edit.frame === 'none' || (!options && !edit.frameDesign?.studio?.[edit.frame])) return edit.frameDesign;
+  const { studio, ...rest } = edit.frameDesign ?? {};
   const remaining = { ...studio };
-  delete remaining[edit.frame];
+  if (options) remaining[edit.frame] = options;
+  else delete remaining[edit.frame];
   if (Object.keys(remaining).length) return { ...rest, studio: remaining };
   return Object.keys(rest).length ? rest : undefined;
 }
@@ -90,7 +116,7 @@ export function studioPatch(edit: Frame, changes: Partial<StudioOptions>): Pick<
   if (edit.frame === 'none') return { frameDesign: edit.frameDesign };
   const values = { ...studioOptions(edit), ...changes };
   for (const key of Object.keys(values) as (keyof StudioOptions)[]) if (values[key] === undefined) delete values[key];
-  if (!Object.keys(values).length) return { frameDesign: resetStudio(edit) };
+  if (!Object.keys(values).length) return { frameDesign: replaceStudioOptions(edit) };
   if (!validStudioOptions(values, edit.frame)) throw new Error('프레임 세부 옵션의 범위를 확인해 주세요.');
-  return { frameDesign: { ...edit.frameDesign, studio: { ...edit.frameDesign?.studio, [edit.frame]: values } } };
+  return { frameDesign: replaceStudioOptions(edit, values) };
 }

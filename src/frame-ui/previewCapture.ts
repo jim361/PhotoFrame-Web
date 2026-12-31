@@ -4,6 +4,7 @@ import { slotRole } from './footerSnap.ts';
 import type { FooterRect } from './footerSnap.ts';
 import type { CaptionFont } from '../frameText.ts';
 import { photoPalette } from './photoTones.ts';
+import type { DesignFrameSettings } from './settings.ts';
 
 export type FooterBlock = 'capture' | 'camera' | 'film' | 'captureDetails' | 'caption' | 'author' | 'logo';
 export type FooterText = 'camera' | 'film' | 'lens' | 'settings' | 'dateTime' | 'caption' | 'author';
@@ -13,7 +14,9 @@ type CoverContrast = {
   recommendation?: { color: '#000000' | '#ffffff'; ratio: number };
 };
 export type FooterPreview = {
+  hasSubtitle?: true;
   bounds: FooterRect;
+  blurContrast?: CoverContrast & { key: string; background: string; weakest: FooterText };
   captureBlock?: true;
   captureBlockBounds?: FooterRect;
   captureBlockArea?: FooterRect;
@@ -21,7 +24,7 @@ export type FooterPreview = {
   region?: { bounds: FooterRect };
   photoBounds?: FooterRect;
   elements: { id: FooterElement; block: FooterBlock | 'palette'; text: string; box: FooterRect; slot?: FooterRect; baseline?: number;
-    textStyle?: { font?: CaptionFont; weight: number; coverContrast?: CoverContrast | null }; sizeFitted?: true; fittedSize?: number }[];
+    textStyle?: { font?: CaptionFont; weight: number; coverContrast?: CoverContrast | null; blurRatio?: number }; sizeFitted?: true; fittedSize?: number }[];
 };
 
 export type FramePreviewCapture = {
@@ -65,11 +68,12 @@ function luminance(r: number, g: number, b: number) {
 }
 
 /** Read the composited preview below the clipped text lines, before decorations are painted. */
-export function captureCoverContrast(ctx: CanvasRenderingContext2D, lines: readonly FooterRect[], color: string): CoverContrast | null {
+function sampleContrast(ctx: CanvasRenderingContext2D, lines: readonly FooterRect[], color: string) {
   if (!/^#[0-9a-f]{6}$/i.test(color)) return null;
   const [r, g, b] = [1, 3, 5].map(start => Number.parseInt(color.slice(start, start + 2), 16));
   const current = luminance(r, g, b);
   const samples: number[] = [];
+  const colors: number[] = [];
   try {
     // The compositor uses only translation and density scaling. Canvas readback takes device pixels.
     const { a, d, e, f } = ctx.getTransform();
@@ -86,7 +90,9 @@ export function captureCoverContrast(ctx: CanvasRenderingContext2D, lines: reado
         const sampleY = Math.floor((row + .5) * height / rows);
         for (let column = 0; column < columns; column++) {
           const offset = 4 * (sampleY * width + Math.floor((column + .5) * width / columns));
-          if (data[offset + 3] === 255) samples.push(luminance(data[offset], data[offset + 1], data[offset + 2]));
+          if (data[offset + 3] !== 255) continue;
+          samples.push(luminance(data[offset], data[offset + 1], data[offset + 2]));
+          colors.push((data[offset] << 16) | (data[offset + 1] << 8) | data[offset + 2]);
         }
       }
     }
@@ -97,18 +103,53 @@ export function captureCoverContrast(ctx: CanvasRenderingContext2D, lines: reado
   if (!samples.length) return null;
 
   // Score low-contrast patches without letting a few isolated pixels decide the result.
+  const ratio = (foreground: number, background: number) =>
+    (Math.max(foreground, background) + .05) / (Math.min(foreground, background) + .05);
   function lowContrastRatio(foreground: number) {
-    const ratios = samples.map(background =>
-      (Math.max(foreground, background) + .05) / (Math.min(foreground, background) + .05));
+    const ratios = samples.map(background => ratio(foreground, background));
     ratios.sort((a, b) => a - b);
     return ratios[Math.floor((ratios.length - 1) * .1)];
   }
   const currentRatio = lowContrastRatio(current);
-  const black = lowContrastRatio(0), white = lowContrastRatio(1);
+  const index = samples.findIndex(value => ratio(current, value) === currentRatio);
+  return { currentRatio, black: lowContrastRatio(0), white: lowContrastRatio(1),
+    background: '#' + colors[index].toString(16).padStart(6, '0') };
+}
+
+function compareInk(currentRatio: number, black: number, white: number): CoverContrast {
   const ratio = Math.max(black, white);
   return ratio > currentRatio
     ? { currentRatio, recommendation: { ratio, color: black >= white ? '#000000' : '#ffffff' } }
     : { currentRatio };
+}
+
+export function captureCoverContrast(ctx: CanvasRenderingContext2D, lines: readonly FooterRect[], color: string): CoverContrast | null {
+  const sample = sampleContrast(ctx, lines, color);
+  return sample && compareInk(sample.currentRatio, sample.black, sample.white);
+}
+
+// The panel can keep the preceding preview visible while the next frame is rendering.
+export function blurContrastKey(edit: DesignFrameSettings) {
+  return JSON.stringify([edit.frameDesign, edit.frameOutput, edit.frameMargins, edit.frameWidth,
+    edit.caption, edit.captionFont, edit.captionSize, edit.captionAlign, edit.captureFields, edit.filmName]);
+}
+
+export function captureBlurContrast(ctx: CanvasRenderingContext2D, layout: FooterPreview, edit: DesignFrameSettings,
+  fields: readonly { id: FooterText; box: FooterRect; weight: number; element: FooterPreview['elements'][number] }[], ink: string) {
+  if (!fields.length) return;
+  // One shared ink. A long, easy-to-read caption must not mask a short, unreadable credit.
+  const results = [];
+  for (const field of fields) {
+    const sample = sampleContrast(ctx, [field.box], ink);
+    if (!sample) return;
+    results.push({ ...field, ...sample });
+  }
+  const worst = results.reduce((a, b) => a.currentRatio <= b.currentRatio ? a : b);
+  const black = Math.min(...results.map(item => item.black));
+  const white = Math.min(...results.map(item => item.white));
+  layout.blurContrast = { key: blurContrastKey(edit), weakest: worst.id, background: worst.background,
+    ...compareInk(worst.currentRatio, black, white) };
+  for (const { element, weight, currentRatio } of results) element.textStyle = { weight, blurRatio: currentRatio };
 }
 
 /** Capture the already rendered photo, before any frame can cover it. */

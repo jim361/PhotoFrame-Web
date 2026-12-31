@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { FramePercentInput } from './FramePercentInput';
 import { frameBackgroundColor, inheritedFrameTextColor } from './settings.ts';
 import type { DesignFrameSettings } from './settings';
-import { studioOptions, studioPatch } from './studio.ts';
+import { resetCoverPositions, studioOptions, studioPatch } from './studio.ts';
+import { withFooterPositions } from './footerPlacement.ts';
+import { footerPosition } from './footerSnap.ts';
 import type { StudioOptions } from './studio';
 import type { FramePreviewCapture } from './previewCapture';
 import { blurredPrintDefaults, printPhotoBorderDefaults } from './photoEffects.ts';
@@ -17,7 +19,7 @@ type Props = {
 type NumberKey = { [K in keyof StudioOptions]-?: StudioOptions[K] extends number | undefined ? K : never }[keyof StudioOptions];
 type FlagKey = { [K in keyof StudioOptions]-?: StudioOptions[K] extends boolean | undefined ? K : never }[keyof StudioOptions];
 type ColorKey = 'accentColor' | 'accentTextColor' | 'paperColor' | 'dividerColor' | 'borderColor';
-type ChoiceKey = 'bandSide' | 'accentPosition' | 'bandLogo' | 'bandLine' | 'infoDirection' | 'titleDirection';
+type ChoiceKey = 'bandSide' | 'accentPosition' | 'bandLogo' | 'bandLine' | 'infoDirection' | 'titleDirection' | 'coverTitleMode';
 const edges = ['marginTop', 'marginRight', 'marginBottom', 'marginLeft'] as const;
 const blurInsets = { marginTop: 9.5, marginRight: 24, marginBottom: 25.5, marginLeft: 24 };
 
@@ -29,6 +31,13 @@ export function StudioControls({ edit, update, preview }: Props) {
   const paper = frame === 'white' || frame === 'instant' || frame === 'gallery';
   const blur = frame === 'blurred-print';
   const apply = (values: Partial<StudioOptions>) => {
+    if (values.coverTitleMode === 'separate' && s.subtitleY === undefined) {
+      const anchor = edit.frameDesign?.regionPositions?.magazine?.caption;
+      if (anchor) {
+        const y = Math.round(anchor.y * 100);
+        values = { ...values, subtitleX: s.subtitleX ?? Math.round(anchor.x * 100), subtitleY: y <= 65 ? y + 30 : y - 30 };
+      }
+    }
     const patch = studioPatch(edit, values);
     if (signature && ['signature', 'flip', 'logoGap', 'divider', 'dividerColor', 'dividerLength', 'dividerWidth'].some(k => Object.hasOwn(values, k))) {
       patch.frameDesign = { ...patch.frameDesign, layoutRevision: 1 };
@@ -37,7 +46,10 @@ export function StudioControls({ edit, update, preview }: Props) {
   };
   function slider(key: NumberKey, label: string, fallback: number, min: number, max: number,
     unit = '%', step: 1 | 0.1 = 1, commit = (value: number) => apply({ [key]: value })) {
-    const current = s[key] ?? fallback;
+    return rangeControl(key, label, s[key] ?? fallback, min, max, unit, step, commit);
+  }
+  function rangeControl(key: string, label: string, current: number, min: number, max: number,
+    unit: string, step: 1 | 0.1, commit: (value: number) => void) {
     return <div className="studio-slider" key={key}>
       <div><span>{label}</span><span>
         <FramePercentInput label={label + ' 직접 입력'} value={current} min={min} max={max} step={step} onCommit={commit} />{unit}
@@ -69,6 +81,26 @@ export function StudioControls({ edit, update, preview }: Props) {
   function linkedInsets(value: number) {
     apply({ marginTop: value, marginLeft: value, marginRight: value, marginBottom: value });
   }
+  function coverPositions() {
+    const layout = preview?.footerLayout;
+    const box = layout?.elements.find(item => item.id === 'caption')?.box;
+    const saved = edit.frameDesign?.regionPositions?.magazine?.caption;
+    const point = saved ?? (box && layout?.region ? footerPosition(layout.region.bounds, box) : { x: .5, y: .05 });
+    const label = s.coverTitleMode === 'linked' ? '제목과 부제목' : '표지 제목';
+    return <details>
+      <summary>제목·부제목 위치</summary>
+      {select('coverTitleMode', '표지 문구 배치', '', [['', '기본 배치'], ['linked', '함께 이동'], ['separate', '따로 배치']])}
+      {edit.caption.trim() && (['x', 'y'] as const).map(axis => rangeControl(axis,
+        label + (axis === 'x' ? ' 가로 위치' : ' 세로 위치'), Math.round(point[axis] * 1000) / 10, 0, 100, '%', .1,
+        value => update({ frameDesign: withFooterPositions(edit, { caption: { ...point, [axis]: value / 100 } }) })))}
+      {s.coverTitleMode === 'separate' && <>
+        {slider('subtitleX', '부제목 가로 위치', 50, 0, 100)}
+        {slider('subtitleY', '부제목 세로 위치', 30, 0, 100)}
+      </>}
+      <p className="control-note">표지 안에서 0%는 왼쪽·위쪽, 100%는 오른쪽·아래쪽입니다.</p>
+      <button type="button" className="frame-action" onClick={() => update(resetCoverPositions(edit))}>제목·부제목 위치 초기화</button>
+    </details>;
+  }
   const border = blur ? blurredPrintDefaults : printPhotoBorderDefaults;
   const divider = s.divider ?? (signature && !!edit.frameDesign?.captureBlock && edit.frameDesign.separator !== false);
   return <div className="studio-controls">
@@ -87,6 +119,8 @@ export function StudioControls({ edit, update, preview }: Props) {
       {select('bandSide', '띠지 위치', 'left', [['left', '왼쪽'], ['right', '오른쪽']])}
       {slider('bandWidth', '띠지 너비', 20.8, 8, 60, '%', .1)}
       {toggle('showAccent', '포인트 색면 표시', !!edit.caption.trim())}
+      {s.accentHeight === 0 && <p role="status" className="frame-warning">색면 높이가 0%라 지명도 보이지 않습니다. 글자만 남기려면 높이를 복원하고 색면 표시를 끄세요.</p>}
+      {s.accentHeight === 0 && <button type="button" className="frame-action" onClick={() => apply({ accentHeight: 35, showAccent: false })}>지명만 보이기</button>}
       {color('accentColor', '포인트 색상', '#a53221')}
       {!!preview?.accentColors?.length && <div className="studio-tones" role="group" aria-label="사진 대표색">
         {preview.accentColors.map((value, i) => <button key={i} type="button" aria-label={'대표색 ' + (i + 1) + ' ' + value}
@@ -145,6 +179,7 @@ export function StudioControls({ edit, update, preview }: Props) {
           onChange={event => apply({ subtitle: event.currentTarget.value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '') || undefined })} />
       </label>
       {s.subtitle && slider('subtitleSize', '부제목 크기', 100, 10, 400)}
+      {coverPositions()}
       {toggle('shadow', '글자 그림자')}
       {slider('coverMargin', '표지 하단 여백', edit.frameDesign?.palette ? 8 : 0, 0, 60)}
       {edit.frameDesign?.palette && <p className="control-note">팔레트를 켜면 하단 여백을 최소 8% 확보합니다.</p>}

@@ -1,5 +1,5 @@
-import { useId, useLayoutEffect, useState } from 'react';
-import { defaultFrameBorderColor, defaultMatteColor, frameOutputPixels, frameQuickRatios, matchFrameQuickRatio, validFinishedFrameSize, validFrameOutput } from './output.ts';
+import { createContext, useContext, useId, useLayoutEffect, useState } from 'react';
+import { defaultFrameBorderColor, defaultMatteColor, frameQuickRatios, inspectPrintOutput, matchFrameQuickRatio, maxPrintDpi, validFrameOutput } from './output.ts';
 import type { FrameOutput, StoredFrameOutput } from './output';
 import { frameOutputAppearance } from './frameOutputAppearance.ts';
 import { maxFrameEdge, maxFramePixels } from '../photoLimits.ts';
@@ -12,6 +12,12 @@ type SizedDraft = Colors & (
 type Draft = { mode: 'auto' } | SizedDraft;
 type Pending = { value: FrameOutput | undefined; draft: Draft; appearanceEdited: boolean }
   | { remember: StoredFrameOutput };
+
+export type OutputDraft = Extract<Pending, { draft: Draft }>;
+export const OutputDraftContext = createContext<{
+  draft?: OutputDraft;
+  change: (next?: OutputDraft) => void;
+} | null>(null);
 
 function colors({ color, borderColor }: Colors): Colors {
   return { ...(color !== undefined && { color }), ...(borderColor !== undefined && { borderColor }) };
@@ -50,10 +56,21 @@ function matchesAppliedOutput(value: FrameOutput | undefined, requested: StoredF
 
 export function OutputControls({ value, onApply, openExport }: { value?: FrameOutput; onApply: (output: FrameOutput | undefined) => void; openExport?: () => void }) {
   const id = useId();
-  const [pending, setPending] = useState<Pending>();
+  const drafts = useContext(OutputDraftContext);
+  const [reopened] = useState(!!drafts?.draft && drafts.draft.value === value);
+  const [pending, setPending] = useState<Pending | undefined>(reopened ? drafts?.draft : undefined);
   const editing = pending && 'draft' in pending ? pending : undefined;
   const active = editing?.value === value ? editing : undefined;
   if (editing && !active) setPending(undefined);
+
+  // Only user actions write to the photo's slot. Restoring, switching photos and
+  // clearing a stale local draft must never write into the next photo's slot.
+  function updatePending(next?: Pending) {
+    setPending(next);
+    if (next && 'draft' in next) drafts?.change(next);
+    else if (active) drafts?.change();
+  }
+
   useLayoutEffect(() => {
     // The parent can reject an edit during workspace preflight. Only remember an accepted appearance.
     if (!pending || !('remember' in pending)) return;
@@ -63,27 +80,27 @@ export function OutputControls({ value, onApply, openExport }: { value?: FrameOu
   const applied = toDraft(value);
   const draft = active?.draft ?? applied;
   const output = toOutput(draft);
-  const invalidFields = output !== undefined && !validFrameOutput(output);
-  const pixels = !invalidFields && output?.mode === 'print' ? frameOutputPixels(output) : undefined;
-  const oversized = pixels && !validFinishedFrameSize(pixels.width, pixels.height);
-  const invalid = invalidFields || oversized;
-  const change = (next: Draft, appearanceEdited = active?.appearanceEdited ?? false) => setPending({ value, draft: next, appearanceEdited });
+  const print = output?.mode === 'print' ? inspectPrintOutput(output) : undefined;
+  const pixels = print?.pixels;
+  const suggestedDpi = print?.suggestedDpi;
+  const invalid = !!print?.warning || (output !== undefined && !validFrameOutput(output));
+  const change = (next: Draft, appearanceEdited = active?.appearanceEdited ?? false) => updatePending({ value, draft: next, appearanceEdited });
   const currentRatio = value?.mode === 'ratio' ? matchFrameQuickRatio(value) : undefined;
   const customLabel = value?.mode === 'print' ? '출력 크기 적용 중'
     : value?.mode === 'ratio' && !currentRatio ? `${value.width}:${value.height} 적용 중` : undefined;
 
   function apply(next?: StoredFrameOutput, remember = false) {
     onApply(next);
-    setPending(remember && next ? { remember: next } : undefined);
+    updatePending(remember && next ? { remember: next } : undefined);
   }
 
   function selectMode(mode: string) {
     if (mode === 'auto') {
-      if (applied.mode === 'auto') setPending(undefined);
+      if (applied.mode === 'auto') updatePending();
       else change({ mode }, false);
     } else if (mode === 'ratio' || mode === 'print') {
       if (mode === applied.mode && !active?.appearanceEdited) {
-        setPending(undefined);
+        updatePending();
         return;
       }
       const appearance = draft.mode === 'auto' ? newOutputColors(value) : colors(draft);
@@ -94,7 +111,7 @@ export function OutputControls({ value, onApply, openExport }: { value?: FrameOu
   }
 
   function applyQuickAppearance(next: SizedDraft) {
-    if (active) {
+    if (active || invalid) {
       change(next, true);
       return;
     }
@@ -108,7 +125,7 @@ export function OutputControls({ value, onApply, openExport }: { value?: FrameOu
     const outOfRange = !Number.isFinite(number) || number < min || number > max || (integer && !Number.isInteger(number));
     return <label className="caption-label">{label}
       <input type="number" min={min} max={max} step={integer ? 1 : 'any'} value={input}
-        aria-invalid={outOfRange || undefined} aria-describedby={invalid ? `${id}-error` : undefined}
+        aria-invalid={outOfRange || (integer && !!suggestedDpi) || undefined} aria-describedby={invalid ? `${id}-error` : undefined}
         onChange={event => onChange(event.target.value)} />
     </label>;
   }
@@ -117,16 +134,18 @@ export function OutputControls({ value, onApply, openExport }: { value?: FrameOu
     <h3>완성본 비율</h3>
     <div className="frame-strip-choices frame-output-quick ratio-choices" role="group" aria-label="완성본 비율 빠른 선택">
       <button type="button" className="frame-action" aria-pressed={!value} onClick={() => {
-        if (!value) setPending(undefined); else apply();
+        if (!value) updatePending(); else apply();
       }}>자동</button>
       {frameQuickRatios.map(({ label, width, height }) => <button key={label} type="button" className="frame-action" style={{ '--ratio-width': width / height * 26 + 'px' } as React.CSSProperties}
         aria-pressed={currentRatio?.label === label} onClick={() => {
-          if (currentRatio?.label === label) setPending(undefined);
+          if (active?.appearanceEdited && draft.mode !== 'auto') {
+            apply({ mode: 'ratio', width, height, ...colors(draft) }, true);
+          } else if (currentRatio?.label === label) updatePending();
           else apply({ mode: 'ratio', width, height, ...newOutputColors(value) });
         }}>{label}</button>)}
     </div>
     {draft.mode === 'ratio' && <p className="control-note">바깥 여백으로 비율을 맞춥니다.</p>}
-    <details className="frame-output-advanced frame-design-section">
+    <details className="frame-output-advanced frame-design-section" open={reopened}>
       <summary>사용자 지정 비율·출력 크기{customLabel ? ` · ${customLabel}` : ''}</summary>
       <label className="frame-design-label frame-inline">출력 규격
         <select value={draft.mode} onChange={event => selectMode(event.target.value)}>
@@ -141,7 +160,7 @@ export function OutputControls({ value, onApply, openExport }: { value?: FrameOu
       {draft.mode === 'print' && <>
         {numberField('가로 (mm)', draft.widthMm, .1, 2000, widthMm => change({ ...draft, widthMm }))}
         {numberField('세로 (mm)', draft.heightMm, .1, 2000, heightMm => change({ ...draft, heightMm }))}
-        {numberField('DPI', draft.dpi, 1, 2400, dpi => change({ ...draft, dpi }), true)}
+        {numberField('DPI', draft.dpi, 1, maxPrintDpi, dpi => change({ ...draft, dpi }), true)}
         {pixels && <output className="print-pixels">{pixels.width} × {pixels.height} px</output>}
         <p className="control-note">DPI는 픽셀 크기 계산에만 씁니다.</p>
         <details className="context-help">
@@ -151,6 +170,15 @@ export function OutputControls({ value, onApply, openExport }: { value?: FrameOu
         </details>
       </>}
     </details>
+    {invalid && <p className="frame-warning" role="status" id={`${id}-error`}>
+      {draft.mode === 'ratio' ? '가로와 세로 비율을 각각 0.01~100 사이로 입력해 주세요.'
+        : print?.warning ?? '출력 규격을 확인해 주세요.'}
+      {' 기존 규격은 그대로 유지됩니다.'}
+    </p>}
+    {draft.mode === 'print' && suggestedDpi !== undefined &&
+      <button type="button" className="frame-action" onClick={() => change({ ...draft, dpi: String(suggestedDpi) })}>
+        {`추천값 ${suggestedDpi} DPI로 변경`}
+      </button>}
     {draft.mode !== 'auto' && <>
       <div className="matte-choice" role="group" aria-label="바깥 여백 색">
         <h3>바깥 여백</h3>
@@ -182,18 +210,12 @@ export function OutputControls({ value, onApply, openExport }: { value?: FrameOu
         </label>}
       </div>
     </>}
-    {invalid && <p className="frame-warning" role="status" id={`${id}-error`}>
-      {oversized ? '출력 한도를 초과했습니다. 가로, 세로 또는 DPI를 줄여 주세요.'
-        : draft.mode === 'ratio' ? '가로와 세로 비율을 각각 0.01~100 사이로 입력해 주세요.'
-        : '각 변은 0.1~2000 mm, DPI는 1~2400 사이의 정수여야 합니다. 계산한 각 변은 1 px 이상이어야 합니다.'}
-      {' 기존 규격은 그대로 유지됩니다.'}
-    </p>}
     {active ? <div className="frame-metadata-actions output-actions">
       <button type="button" disabled={invalid} onClick={() => {
         if (invalid) return;
         apply(output, active.appearanceEdited);
       }}>출력 규격 적용</button>
-      <button type="button" onClick={() => setPending(undefined)}>변경 취소</button>
+      <button type="button" onClick={() => updatePending()}>변경 취소</button>
     </div> : <div className="output-next">
       <button type="button" className="secondary-button" aria-label="내보내기 설정 열기" disabled={!openExport} onClick={openExport}>
         내보내기 설정 <span aria-hidden="true">→</span>

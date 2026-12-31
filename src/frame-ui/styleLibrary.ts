@@ -130,6 +130,21 @@ export function canSavePlace(edit: DesignFrameSettings) {
   return edit.frame !== 'magazine' && edit.frame !== 'none' && validPlace(edit.caption);
 }
 
+// Cover text is never part of a saved style, including legacy styles with studio.subtitle.
+export function coverText(edit: DesignFrameSettings) {
+  const subtitle = edit.frameDesign?.studio?.magazine?.subtitle;
+  return {
+    caption: validPlace(edit.caption) ? edit.caption : undefined,
+    subtitle: subtitle?.trim() && validStudioOptions({ subtitle }, 'magazine') ? subtitle : undefined,
+  };
+}
+
+function studioFormatting(options?: StudioOptions) {
+  if (!options) return;
+  const { subtitle: _subtitle, ...format } = options;
+  return Object.keys(format).length ? structuredClone(format) : undefined;
+}
+
 export function validFrameStyle(value: unknown): value is FrameStyle {
   if (!value || typeof value !== 'object' || !ownData(value, 'frame')) return false;
   const frame = (value as Record<string, unknown>).frame;
@@ -190,6 +205,12 @@ function requireStyle(value: unknown): asserts value is FrameStyle {
   if (!validFrameStyle(value)) throw new LibraryError('프레임 스타일에 사용할 수 없는 설정이 있습니다.');
 }
 
+function outputColors(output: DesignFrameSettings['frameOutput']) {
+  if (!output || !outputColorKeys.some(key => Object.hasOwn(output, key))) return;
+  if (!validFrameOutput(output, false)) throw new LibraryError('프레임 스타일의 출력 규격 또는 색이 올바르지 않습니다.');
+  return Object.fromEntries(outputColorKeys.filter(key => Object.hasOwn(output, key)).map(key => [key, output[key]]));
+}
+
 export function extractFrameStyle(edit: DesignFrameSettings, includePlace = false): FrameStyle {
   const style: FrameStyle = {
     ...(includePlace && canSavePlace(edit) ? { place: edit.caption } : {}),
@@ -205,13 +226,11 @@ export function extractFrameStyle(edit: DesignFrameSettings, includePlace = fals
     const values: unknown = studio.value;
     if (!validStudioMap(values)) throw new LibraryError('프레임 세부 옵션이 올바르지 않습니다.');
     const active = edit.frame === 'none' ? undefined : values[edit.frame];
-    if (active) style.studio = structuredClone(active);
+    const format = studioFormatting(active);
+    if (format) style.studio = format;
   }
-  const output = edit.frameOutput;
-  if (output && outputColorKeys.some(key => Object.hasOwn(output, key))) {
-    if (!validFrameOutput(output, false)) throw new LibraryError('프레임 스타일의 출력 규격 또는 색이 올바르지 않습니다.');
-    style.frameOutputColors = Object.fromEntries(outputColorKeys.filter(key => Object.hasOwn(output, key)).map(key => [key, output[key]]));
-  }
+  const colors = outputColors(edit.frameOutput);
+  if (colors) style.frameOutputColors = colors;
   const footer = edit.frame === 'split-signature' && edit.frameDesign
     ? Object.getOwnPropertyDescriptor(edit.frameDesign, 'footerLayout') : undefined;
   if (footer) {
@@ -328,13 +347,14 @@ export function extractRollStyle(edit: DesignFrameSettings, includePlace = false
   return result;
 }
 
-export function frameStylePatch(style: FrameStyle, destination: DesignFrameSettings): Partial<DesignFrameSettings> {
+export function frameStylePatch(style: FrameStyle, destination: DesignFrameSettings, includeOutput = true): Partial<DesignFrameSettings> {
   requireStyle(style);
   const storedStudio = styleField(destination.frameDesign, 'studio');
   if (storedStudio && !validStudioMap(storedStudio.value)) throw new LibraryError('프레임 세부 옵션이 올바르지 않습니다.');
   const selection = frameSelectionPatch(destination, style.frame);
   const selected = { ...destination, ...selection };
-  const { frameDesign, frameLayout: layout, footerLayout, captionAlign, captureFields, frameOutputColors, roll, studio, place, ...base } = style;
+  const { frameDesign, frameLayout: layout, footerLayout, captionAlign, captureFields, frameOutputColors, roll, studio: savedStudio, place, ...base } = style;
+  const studio = studioFormatting(savedStudio);
   // Older styles used the destination's shared fields on the first application to a frame.
   const target = destination.frameDesign?.frameMemory || destination.frameDesign?.studio || studio ? selected : destination;
   const useSlots = usesSolverLayout({ frame: style.frame, frameDesign: layout });
@@ -344,9 +364,10 @@ export function frameStylePatch(style: FrameStyle, destination: DesignFrameSetti
   const activeDecorations = activeDecorationFields(style.frame, layout);
   const patch: Partial<DesignFrameSettings> = { ...base, captionAlign: captionAlign ?? undefined, captureFields: [...captureFields] };
   if (place !== undefined) patch.caption = place;
-  if (frameOutputColors && validFrameOutput(target.frameOutput, false)) {
+  const colors = frameOutputColors ?? (!includeOutput && roll?.output ? outputColors(roll.output) : undefined);
+  if (colors && validFrameOutput(target.frameOutput, false)) {
     const { color: _color, borderColor: _borderColor, ...dimensions } = target.frameOutput;
-    patch.frameOutput = { ...dimensions, ...frameOutputColors };
+    patch.frameOutput = { ...dimensions, ...colors };
   }
   if (style.frameMargins !== undefined || destination.frameMargins !== undefined) {
     patch.frameMargins = style.frameMargins === undefined ? undefined : { ...style.frameMargins };
@@ -445,7 +466,9 @@ export function frameStylePatch(style: FrameStyle, destination: DesignFrameSetti
     else delete design.frameMemory;
     const nextOptions = { ...options };
     if (style.frame !== 'none') {
-      if (studio) nextOptions[style.frame] = structuredClone(studio);
+      const subtitle = options?.[style.frame]?.subtitle;
+      if (subtitle !== undefined) nextOptions[style.frame] = { ...studio, subtitle };
+      else if (studio) nextOptions[style.frame] = studio;
       else delete nextOptions[style.frame];
     }
     if (Object.keys(nextOptions).length) design.studio = nextOptions;
@@ -453,7 +476,7 @@ export function frameStylePatch(style: FrameStyle, destination: DesignFrameSetti
     patch.frameDesign = Object.keys(design).length ? design : undefined;
   }
   if (roll) {
-    patch.frameOutput = roll.output ? { ...roll.output } : undefined;
+    if (includeOutput) patch.frameOutput = roll.output ? { ...roll.output } : undefined;
     if (roll.basicFields) {
       const design = Object.hasOwn(patch, 'frameDesign') ? patch.frameDesign : target.frameDesign;
       patch.frameDesign = { ...design, basicCapture: true, fields: [...roll.basicFields] };

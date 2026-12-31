@@ -129,6 +129,11 @@ export function FooterStyleControls({ custom, measuring, showGuides, setShowGuid
     </div> : selected && selected !== 'logo' && selected !== 'palette' && canResizeText ? <div className="frame-footer-style">
       <strong>{footerElementLabels[selected]}</strong>
       {sizeControls}
+      <p className="control-note" role="status">
+        {measuring ? '글자 위치의 대비를 측정하고 있습니다.' : renderedStyle?.blurRatio === undefined
+          ? '글자 위치의 배경 대비를 측정할 수 없습니다.'
+          : `이 위치의 대비 약 ${renderedStyle.blurRatio.toFixed(1)}:1${renderedStyle.blurRatio < 4.5 ? ' · 낮음' : ''} · 공통 글자 서식에서 전체 글자색을 비교하세요.`}
+      </p>
       <button type="button" className="frame-action frame-style-default" disabled={override?.size === undefined}
         onClick={() => applyStyle(selected, { size: undefined })}>공통 글자 크기 따르기</button>
     </div> : selected === 'logo' ? <div className="frame-footer-style">

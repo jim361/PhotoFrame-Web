@@ -1,21 +1,15 @@
-// Run against the local standalone build or the static HTTP preview. Only bundled or synthetic inputs.
-const { chromium } = require('playwright-core');
+// Exercise the standalone test build with synthetic inputs.
+const { launch, testPage, standalone } = require('./isolated.cjs');
 const { readFileSync, writeFileSync, mkdirSync } = require('node:fs');
-const { pathToFileURL } = require('node:url');
 const { resolve } = require('node:path');
 const { unzipSync } = require('fflate');
 const assert = require('node:assert/strict');
 const evidence = 'evidence/browser';
 
 async function verify() {
-  const url = process.argv[2] || pathToFileURL(resolve('dist/PhotoFrame-Web.html')).href;
-  const browser = await chromium.launch({channel:'chrome',headless:true});
-  const page = await browser.newPage({ viewport: {width:1280,height:768}, acceptDownloads:true });
-  const errors = [], requests = [], proof = [];
-  page.setDefaultTimeout(5000);
-  page.on('pageerror',e => errors.push(e.message));
-  page.on('console',m => { if (m.type()==='error') errors.push(m.text().slice(0,180)); });
-  page.on('request',r => { if (/^https?:/.test(r.url())) requests.push([r.method(),r.url()]); });
+  const browser = await launch();
+  const {page,errors,requests} = await testPage(browser,{viewport:{width:1280,height:768},acceptDownloads:true});
+  const proof = [];
   const btn = name => page.getByRole('button',{name,exact:true});
   const tab = name => page.getByRole('tab',{name,exact:true}).click();
   const ready = async () => {
@@ -44,7 +38,7 @@ async function verify() {
   };
   try {
     mkdirSync(evidence,{recursive:true});
-    await page.goto(url);
+    await page.goto(standalone);
     const fixture = await require('./fixture.cjs')(page);
     const openFile = async () => {
       const chooser = page.waitForEvent('filechooser');
@@ -147,8 +141,9 @@ async function verify() {
     await fileInput.setInputFiles([{name:'broken.jpg', mimeType:'image/jpeg', buffer:Buffer.from('bad image')}]);
     await page.locator('.toast').waitFor();
     await btn('알림 닫기').click();
-    await fileInput.setInputFiles([{name:'세로.jpg',mimeType:'image/jpeg',buffer:rotated},
-      {name:'가로.png',mimeType:'image/png',buffer:png}]);
+    const portrait = {name:'세로.jpg',mimeType:'image/jpeg',buffer:rotated};
+    const landscape = {name:'가로.png',mimeType:'image/png',buffer:png};
+    await fileInput.setInputFiles([portrait,landscape]);
     await btn('세로.jpg').waitFor();
     await check('EXIF rotated JPEG');
     await page.getByText('575 × 1280 px',{exact:true}).waitFor();
@@ -175,17 +170,124 @@ async function verify() {
     const zip = unzipSync(await download('ZIP 다운로드'));
     assert.equal(Object.keys(zip).length,2);
     for (const item of Object.values(zip)) assert.equal(Buffer.from(item).readUInt16BE(0),0xffd8);
+    // Reopen in reverse order. Settings must match the generated files, not their list indices.
+    await tab('프레임'); await btn('테두리').click();
+    const portraitRaster = await check('portrait before settings');
+    await page.keyboard.press('F1');
+    const [settings] = await Promise.all([page.waitForEvent('download'),btn('작업 설정 저장').click()]);
+    assert.equal(settings.suggestedFilename(),'PhotoFrame-settings.json');
+    const buffer = readFileSync(await settings.path());
+    const data = JSON.parse(buffer);
+    assert.equal(data.format,'PhotoFrame-Web-settings');
+    assert.equal(new Set(data.originals).size,2);
+    assert.deepEqual(data.edits.map(edit=>edit.frame),['white','blurred-print']);
+    assert.doesNotMatch(buffer.toString(),/세로\.jpg|가로\.png|data:image|blob:/);
+    await page.reload();
+    await fileInput.setInputFiles([landscape,portrait]); await ready();
+    await page.keyboard.press('F1');
+    await page.getByLabel('작업 설정 JSON').setInputFiles({name:settings.suggestedFilename(),mimeType:'application/json',buffer});
+    await page.getByText(/원본 2장이 모두 일치합니다/).waitFor();
+    await btn('확인한 설정 적용').click(); await page.keyboard.press('Escape'); await ready();
+    assert.equal(await btn('흐린 배경').getAttribute('aria-pressed'),'true');
+    await btn('세로.jpg').click();
+    assert.deepEqual(await check('portrait reconnected'),portraitRaster);
     await page.reload(); await openFile();
     await page.getByText('내 프레임 스타일',{exact:true}).click();
     assert.match(await page.locator('.frame-style-library select').first().innerText(),/나의 프레임/);
     assert.equal(await btn('세로.jpg').count(),0);
+    await fileInput.setInputFiles({name:'second.jpg',mimeType:'image/jpeg',buffer:fixture});
+    await btn('second.jpg').waitFor();
+    await verifyCoverCopy(page,btn,tab,ready);
     assert.deepEqual(errors,[]);
-    assert(requests.every(([method,link])=>method==='GET' && new URL(link).origin === new URL(url).origin));
+    assert.equal(requests.length,0);
     console.log(JSON.stringify({proof,files:[jpeg.length,png.length,Object.keys(zip)],requests:requests.length,errors}));
   } catch (e) {
     console.log(proof,errors);
     await page.screenshot({path:resolve(evidence,'failure.png')});
     throw e;
   } finally { await browser.close(); }
+}
+
+async function verifyCoverCopy(page,btn,tab,ready) {
+  const open = async name => {
+    const summary = page.getByText(name,{exact:true});
+    if (!await summary.evaluate(el=>el.parentElement.open)) await summary.click();
+  };
+  const select = async name => {
+    await btn(name).click(); await ready(); await tab('프레임');
+  };
+  const camera = page.getByLabel('카메라 표시 이름',{exact:true});
+  const author = page.getByLabel('작가명',{exact:true});
+  const caption = page.locator('[data-frame-input=caption]:visible');
+  const subtitle = page.getByPlaceholder('부제목 입력');
+  const shadow = page.getByRole('checkbox',{name:'글자 그림자',exact:true});
+  const source = {title:'서울',subtitle:'SEOUL 01',camera:'F5',author:'하늘'};
+  const target = {title:'부산',subtitle:'BUSAN 02',camera:'F3',author:'바다'};
+  const setup = async (file,values) => {
+    await select(file);
+    await btn('잡지 표지').click();
+    await open('표지 제목·부제목·여백');
+    await subtitle.fill(values.subtitle);
+    await shadow.setChecked(values===source);
+    await tab('표시 내용'); await btn('촬영 정보').click();
+    await camera.fill(values.camera); await camera.press('Tab');
+    await btn('글·로고').click();
+    await author.fill(values.author); await author.press('Tab');
+    await caption.fill(values.title); await caption.press('Tab');
+  };
+  const verifyTarget = async (text,metadata,ratio,file='second.jpg',hasShadow=true) => {
+    await ready();
+    assert.equal(await btn(file).getAttribute('aria-pressed'),'true');
+    await open('표지 제목·부제목·여백');
+    assert.equal(await shadow.isChecked(),hasShadow);
+    assert.equal(await subtitle.inputValue(),text.subtitle);
+    await tab('표시 내용'); await btn('글·로고').click();
+    assert.equal(await caption.inputValue(),text.title);
+    assert.equal(await author.inputValue(),metadata.author);
+    await btn('촬영 정보').click();
+    assert.equal(await camera.inputValue(),metadata.camera);
+    await tab('출력');
+    assert.equal(await btn(ratio).getAttribute('aria-pressed'),'true');
+  };
+  await setup('second.jpg',target);
+  await setup('test.jpg',source);
+  await tab('출력'); await btn('4:5').click();
+  await tab('프레임'); await open('내 프레임 스타일');
+  await page.getByLabel('출력 규격과 촬영 정보 함께 저장',{exact:true}).uncheck();
+  await page.getByPlaceholder('예: 흑백 전시').fill('표지 서식');
+  await btn('현재 스타일 저장').click();
+  await page.getByText('프레임 모양 저장 완료',{exact:true}).waitFor();
+  await open('스타일 관리'); await btn('프레임 복사').click();
+  await select('second.jpg'); await open('내 프레임 스타일');
+  await open('스타일 관리'); await btn('붙여넣기').click();
+  await verifyTarget(target,target,'자동');
+  await btn('실행 취소').click();
+
+  const dialog = page.locator('.frame-batch-dialog');
+  const output = '비율·인쇄 규격', roll = '촬영 정보·작가명', place = '표지 제목·부제목 “서울 / SEOUL 01”';
+  const option = name => dialog.getByRole('checkbox',{name,exact:true});
+  for (const [choice,notice] of [[output,'출력 규격'],[roll,'촬영 정보·작가명'],[place,'지명·제목·부제목']]) {
+    await select('test.jpg'); await open('내 프레임 스타일');
+    await btn('프레임 일괄 적용…').click(); await btn('전체 선택').click();
+    for (const name of [output,roll,place]) assert.equal(await option(name).isChecked(),false,name);
+    await option(choice).check();
+    if (choice===place) await dialog.getByText(/선택한 사진 중 1장의 기존 문구를 바꿉니다/).waitFor();
+    await dialog.locator('.proof-grid img').waitFor();
+    await btn('1장에 적용').click();
+    await page.getByText('1장 적용 완료 · 프레임 모양 · '+notice,{exact:true}).waitFor();
+    await verifyTarget(choice===place ? source : target,choice===roll ? source : target,choice===output ? '4:5' : '자동');
+    await btn('실행 취소').click();
+  }
+  await select('second.jpg'); await open('내 프레임 스타일'); await open('스타일 관리');
+  await btn('프레임 복사').click();
+  await select('test.jpg'); await open('내 프레임 스타일'); await open('스타일 관리');
+  await btn('붙여넣기').click();
+  await verifyTarget(source,source,'4:5','test.jpg',false);
+  await select('second.jpg'); await open('내 프레임 스타일');
+  await page.locator('.frame-style-use select').selectOption({label:'표지 서식'});
+  await btn('적용').click();
+  await verifyTarget(target,target,'자동');
+  await tab('프레임'); await open('고급 설정'); await btn('프레임 배치·서식 초기화').click();
+  await verifyTarget(target,target,'자동','second.jpg',false);
 }
 verify().catch(e=>{console.error(e);process.exitCode=1});

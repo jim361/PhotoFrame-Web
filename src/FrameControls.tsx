@@ -266,7 +266,56 @@ export function FrameControls({ edit, update, metadata, photoSize, preview, open
 
   const { picker, cardsOpen, setCardsOpen, notes } = useFrameStyleThumbnails(view, { edit, metadata, photoSize, preview });
 
+  const [candidate, compare] = useState<{ frame: FrameKind; label: string; view: FrameView }>();
+  const outputPanel = useRef<HTMLDivElement>(null);
+  const outputPending = () => !!outputPanel.current?.querySelector('[data-output-pending]');
+  const output = edit.frameOutput;
+  const aspect = output?.mode === 'print' ? output.widthMm / output.heightMm : output && output.width / output.height;
+  const relativeWidth = photoSize && aspect ? photoSize.width / photoSize.height / aspect : 1;
+  const bounds = blockLayout?.photoBounds;
+  const coverage = bounds ? Math.min(bounds.width, bounds.height) : Math.min(relativeWidth, 1 / relativeWidth);
+  const compareMargins = view === 'output' && coverage <= .7 && !preview?.error && edit.frame !== 'blurred-print'
+    && !(isInstantFrame(edit.frame) && design.fit === 'cover');
+  const enlarged = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (candidate?.view !== view || !(compareMargins || (cardsOpen && view === 'shape'))) {
+      compare(undefined);
+      return;
+    }
+    const target = enlarged.current;
+    const src = preview?.image;
+    if (!candidate || !target || !src || !photoSize) return;
+    let active = true;
+    target.width = target.height = 0;
+    const { frame } = candidate;
+    const patch = frame === edit.frame ? {} : selectFrame(edit, frame);
+    const timer = window.setTimeout(() => {
+      void loadImage(src).then(async image => {
+        if (!active) return;
+        const result = await renderFrameCard(image, photoSize, { ...edit, ...patch }, metadata);
+        try {
+          if (!active) return;
+          target.width = result.canvas.width;
+          target.height = result.canvas.height;
+          target.getContext('2d')?.drawImage(result.canvas, 0, 0);
+        } finally { result.canvas.width = result.canvas.height = 0; }
+      }).catch(() => { if (active) target.width = target.height = 0; });
+    }, 90);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [candidate, cardsOpen, compareMargins, view, preview?.image, photoSize?.width, photoSize?.height, edit, metadata]);
+
+  function compareEvents(frame: FrameKind, label: string) {
+    if (!compareMargins && (frame === 'none' || !cardsOpen || view !== 'shape')) return {};
+    const show = () => compare({ frame, label, view });
+    return { onMouseEnter: show, onFocus: show, onBlur: () => compare(undefined),
+      onMouseLeave: () => compare(undefined),
+      onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+        if (event.key === 'Escape') { event.stopPropagation(); event.preventDefault(); compare(undefined); }
+      } };
+  }
+
   function choose(frame: FrameKind) {
+    compare(undefined);
     if (frame !== edit.frame) update(selectFrame(edit, frame));
   }
 
@@ -522,11 +571,24 @@ export function FrameControls({ edit, update, metadata, photoSize, preview, open
   const bar = isInfoBar(edit.frame) ? edit.frame : lastBar;
   const alternateBar = bar === 'exif-bar' ? 'split-signature' : 'exif-bar';
   const currentTitle = frameTitle(edit, frameNames[edit.frame]);
+  const visibleCount = !enabled ? 0 : !preview || preview.error ? undefined
+    : blockLayout ? blockLayout.elements.length + Number(!!blockLayout.hasSubtitle) : preview.lines.length + Number(!!preview.logo);
+  const appliedSize = !output ? '프레임 비율' : output.mode === 'print'
+    ? `${output.widthMm} × ${output.heightMm} mm` : `${output.width}:${output.height}`;
+  const overview = <div className="frame-overview">
+    <strong>{currentTitle}</strong>
+    <span>{visibleCount === undefined ? '표시 미확인' : `표시 ${visibleCount}개`}</span>
+    <span>{appliedSize}</span>
+  </div>;
+  const comparison = <div className="frame-comparison">
+    {candidate?.view === view && preview?.image && <canvas ref={enlarged} width={0} height={0} aria-label={candidate.label + ' 미리보기'} />}
+    <small role="status">{candidate?.view === view ? candidate.label + ' · Enter로 적용 · Esc로 닫기' : '마우스나 Tab으로 비교하고 클릭하면 적용됩니다.'}</small>
+  </div>;
   function styleButton(frame: MenuFrame, label: string) {
     const note = cardsOpen ? notes[frame] : undefined;
     const noteId = `${id}-example-${frame}`;
     return <button type="button" key={label} value={frame}
-      title={styleCards[frame]}
+      title={styleCards[frame]} {...compareEvents(frame, label)}
       aria-label={label} aria-describedby={note ? noteId : undefined} aria-pressed={edit.frame === frame}
       onClick={() => choose(frame)}>
       <span className="frame-card-picture">{frameIcon(frame)}
@@ -548,6 +610,7 @@ export function FrameControls({ edit, update, metadata, photoSize, preview, open
       {styleButton('none', '없음')}{styleButton(border, '테두리')}{styleButton(bar, '정보 바')}
       {styleButton('blurred-print', '흐린 배경')}{styleButton('vertical-band', '세로 띠지')}{styleButton('magazine', '잡지 표지')}
     </div>
+    {cardsOpen && view === 'shape' && comparison}
   </section>;
   const studio = enabled && <StudioControls key={edit.frame} edit={edit} update={update} preview={preview} />;
   const frameAdvanced = <>
@@ -595,13 +658,39 @@ export function FrameControls({ edit, update, metadata, photoSize, preview, open
     {useNewLayout}
   </>;
 
-  return <div className="frame-controls frame-workspace">
+  const returnTo = useRef<string | undefined>(undefined);
+  const [field, setField] = useState('camera');
+  useLayoutEffect(() => {
+    if (view === 'placement' || !returnTo.current) return;
+    const input = options.current?.querySelector<HTMLInputElement>('[data-frame-input="' + returnTo.current + '"]');
+    returnTo.current = undefined;
+    if (input) window.requestAnimationFrame(() => input.focus({preventScroll: true}));
+  }, [view]);
+  function placeElement(key: string) {
+    returnTo.current = key;
+    setView('placement');
+    window.requestAnimationFrame(() => {
+      const handle = document.querySelector<HTMLButtonElement>('.frame-footer-hit[data-frame-element="' + key + '"]');
+      handle?.click();
+      handle?.focus({ preventScroll: true });
+    });
+  }
+  const sourceField = view === 'content' ? 'caption' : field;
+  const activeText = blockLayout?.elements.find(e => e.id === sourceField && e.text);
+  return <div className="frame-controls frame-workspace" onFocusCapture={event => {
+    const key = (event.target as HTMLElement).dataset.frameInput;
+    if (key && ['camera', 'lens', 'film'].includes(key)) setField(key);
+  }}>
     {!navigation && <div className="frame-view-switch" role="tablist" aria-label="프레임 설정 구역">
       {frameViews.map(([key, label]) => <button key={key} type="button" value={key} id={`${viewId}-tab-${key}`}
         role="tab" className="frame-action" tabIndex={view === key ? 0 : -1} aria-selected={view === key}
         aria-controls={`${viewId}-${key}`} onClick={() => setView(key)} onKeyDown={event => navigateViews(event, key)}>{label}</button>)}
     </div>}
     <div className="frame-edit-sections" ref={options}>
+      {view !== 'shape' && view !== 'output' && overview}
+      {(view === 'capture' || view === 'content') && activeText &&
+        <button className="frame-action frame-quick-place" type="button" onClick={() => placeElement(activeText.id)}>
+          이 글자 배치 · {activeText.text}</button>}
       <DesignControls edit={edit} update={update} metadata={metadata} photoSize={photoSize} measuredBlockHeight={measuredBlockHeight}
         blockLayout={blockLayout} embedded={!!navigation}
         view={view} viewId={viewId} appearance={<>{stylePicker}{magazine &&
@@ -622,11 +711,15 @@ export function FrameControls({ edit, update, metadata, photoSize, preview, open
         caption={enabled ? captionControls : undefined} formatting={captionSettings} position={position}
         afterRoll={framePreview} afterCapture={captureReuse} openCaptureBatch={openFrameBatch ? openCaptureBatch : undefined} allowRoll={!!openFrameBatch} />
     </div>
-    <div id={`${viewId}-output`} role={navigation ? undefined : 'tabpanel'} aria-labelledby={navigation ? undefined : `${viewId}-tab-output`} data-frame-view="output" hidden={view !== 'output'}>
-      <div className="print-overview">
-        <strong>{currentTitle}</strong>
-        <span>{edit.frameOutput?.mode === 'ratio' ? `${edit.frameOutput.width}:${edit.frameOutput.height}` : edit.frameOutput?.mode === 'print' ? `${edit.frameOutput.widthMm} × ${edit.frameOutput.heightMm} mm` : '프레임 비율'}</span>
-      </div>
+    <div ref={outputPanel} id={`${viewId}-output`} role={navigation ? undefined : 'tabpanel'} aria-labelledby={navigation ? undefined : `${viewId}-tab-output`} data-frame-view="output" hidden={view !== 'output'}>
+      {view === 'output' && overview}
+      {compareMargins && <div className="frame-margin-compare" role="group" aria-label="넓은 여백 비교">
+        <div className="frame-margin-actions">
+          <button type="button" className="frame-action" {...compareEvents('blurred-print', '흐린 배경')}
+            onClick={() => { if (!outputPending()) choose('blurred-print'); }}>흐린 배경으로 변경</button>
+        </div>
+        {comparison}
+      </div>}
       <OutputControls value={edit.frameOutput} onApply={applyOutput} openExport={openExport} />
     </div>
   </div>;

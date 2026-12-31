@@ -1,12 +1,17 @@
-import { useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronDown, Plus } from 'lucide-react';
 import { addLogos, logoSnapshot, removeLogo, subscribeLogos } from './localLogos.ts';
+import { SessionContext } from '../SessionProtection';
+import { logoImpact } from '../logoImpact';
 import './local-logos.css';
 
 export { initLogos } from './localLogos.ts';
 
 export function LocalLogoLibrary() {
+  const session = useContext(SessionContext);
+  const impact = useMemo(() => logoImpact(session?.state), [session?.state]);
   const { entries, busy, temporary, note } = useSyncExternalStore(subscribeLogos, logoSnapshot);
+  const affected = entries.filter(({ brand }) => impact(brand.id) !== '0장');
   const [open, setOpen] = useState(false);
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -44,7 +49,10 @@ export function LocalLogoLibrary() {
         <ChevronDown size={13} aria-hidden="true" />
       </button>
     </div>
-    <p className="control-note" id={id + '-help'}>사용 권한이 있는 PNG를 등록한 뒤 선택하세요.</p>
+    <p className="control-note" id={id + '-help'}>사용 권한이 있는 PNG를 등록한 뒤 선택하세요. {temporary && '이 탭에서만 유지됩니다.'}
+      {!!entries.length && <><br/>같은 이름으로 추가하면 교체됩니다. 교체·삭제는 다른 프레임에도 반영되며 실행 취소할 수 없습니다.</>}
+      {!!affected.length && <><br/>현재 작업에서 사용 중인 로고 · {affected.map(({ brand }) => brand.label + ' ' + impact(brand.id)).join(' · ')}</>}
+    </p>
     <div role="status" aria-atomic="true">
       {temporary && entries.length > 0 && <p className="frame-warning">새로고침하면 등록한 로고가 사라집니다.</p>}
       {(busy || note) && <p className="control-note">{busy ? '로고 확인 중…' : note}</p>}
@@ -53,15 +61,15 @@ export function LocalLogoLibrary() {
       {entries.length ? <ul ref={list} aria-label="등록한 로고">
         {entries.map(({ brand }, index) => <li key={brand.id}>
           <img src={brand.url} alt="" width={38} height={26} />
-          <span dir="auto">{brand.label}</span>
+          <span><bdi>{brand.label}</bdi><br/><small id={id + '-impact-' + index}>삭제 영향 · {impact(brand.id)}</small></span>
           <button type="button" data-logo-remove={brand.id} className="frame-action"
+            aria-describedby={id + '-impact-' + index}
             disabled={busy} aria-label={brand.label + ' 로고 삭제'} onClick={() => void remove(index)}>삭제</button>
         </li>)}
       </ul> : null}
       <p className="control-note">정지 PNG · 파일당 1 MiB · 최대 2,048 × 2,048px<br />
         최대 32개 · 합계 4 MiB와 8,388,608픽셀 이내</p>
-      <p className="control-note">같은 이름으로 추가하면 기존 로고를 교체합니다.
-        {temporary ? ' 새로고침하면 등록한 로고가 사라집니다.' : ' 이 브라우저에 저장됩니다.'}</p>
+      {!temporary && <p className="control-note">등록한 로고는 이 브라우저에 저장됩니다.</p>}
     </div>
   </div>;
 }

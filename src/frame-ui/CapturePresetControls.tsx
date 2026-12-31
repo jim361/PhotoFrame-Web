@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
-import { capturePresetDraft, readCapturePresets, saveCapturePreset, savedCaptureValues } from './capturePresets';
-import { captureValueKeys, captureValueLabel, hasCaptureValues, validCaptureValues } from './captureValues';
-import type { CaptureBatchRequest, CaptureValues } from './captureValues';
+import { capturePresetDraft, presetValuesToSave, readCapturePresets, saveCapturePreset, savedCaptureValues } from './capturePresets';
+import { captureValueKeys, captureValueLabel, defaultCaptureValues, hasCaptureValues, validCaptureValues } from './captureValues';
+import type { CaptureBatchRequest, CaptureValueKey, CaptureValues } from './captureValues';
 import { metadataInputLabels } from './MetadataInput';
 import { metadataInputValue } from './metadataOverrides';
 import type { DesignFrameSettings, DesignMetadata } from './settings';
@@ -27,8 +27,12 @@ export function CapturePresetControls({ edit, metadata, openCaptureBatch, multip
   const [name, setName] = useState('');
   const [notice, setNotice] = useState('');
   const [storageError, setStorageError] = useState(false);
-  const { names, values } = capturePresetDraft(edit, metadata);
-  const valid = validCaptureValues(values);
+  const [extras, setExtras] = useState<CaptureValueKey[]>([]);
+  const { names, values: draft } = capturePresetDraft(edit, metadata);
+  const valid = validCaptureValues(draft);
+  const defaults = defaultCaptureValues(draft);
+  const optional = captureValueKeys.filter(key => draft[key] !== undefined && defaults[key] === undefined);
+  const values = presetValuesToSave(draft, extras);
   const current = valid ? describeValues(values) : '';
   const selected = entries.find(entry => entry.key === selectedKey);
   const saved = selected && describeValues(savedCaptureValues(selected.preset));
@@ -44,6 +48,7 @@ export function CapturePresetControls({ edit, metadata, openCaptureBatch, multip
       refresh();
       setSelectedKey(key);
       setName('');
+      setExtras([]);
       setNotice('프리셋을 저장했습니다.');
     } catch (error) {
       setNotice(error instanceof Error && error.message.startsWith('프리셋 이름') ? error.message : '프리셋을 저장하지 못했습니다.');
@@ -85,6 +90,18 @@ export function CapturePresetControls({ edit, metadata, openCaptureBatch, multip
         <button type="button" disabled={storageError} onClick={remove}>선택 프리셋 삭제</button>
       </div>}
       {!valid && <p className="frame-warning">촬영 정보를 확인하세요.</p>}
+      {valid && optional.length > 0 && <details className="context-help" open={!hasCaptureValues(defaults)}>
+        <summary>추가로 저장할 항목</summary>
+        <p className="control-note">값이 있는 카메라·렌즈·원필름은 기본으로 저장합니다. 아래 항목은 선택한 값만 저장합니다.</p>
+        {optional.map(key => <label key={key} className="frame-design-check">
+          <input type="checkbox" name="capture-preset-extra" value={key} checked={extras.includes(key)}
+            onChange={event => {
+              const checked = event.target.checked;
+              setExtras(keys => checked ? [...keys, key] : keys.filter(item => item !== key));
+            }} />
+          {describeValues({ [key]: draft[key] })}
+        </label>)}
+      </details>}
       {current && saved !== current && <p className="control-note">저장할 값 · {current}</p>}
       <div className="frame-style-save">
         <label className="caption-label" htmlFor={`${id}-name`}>새 프리셋 이름

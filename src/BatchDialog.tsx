@@ -1,14 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { previewFrameBatch } from './batch';
 import type { Photo } from './photos';
-import { canSavePlace } from './frame-ui/styleLibrary';
+import { canSavePlace, coverText } from './frame-ui/styleLibrary';
 import { usePhotoSearch } from './gallerySearch';
 import { ProofGrid } from './ProofGrid';
 import './gallery.css';
 
 export function BatchDialog({ current, photos, initialIds = [], apply, close }: {
   current: Photo; photos: Photo[]; initialIds?: string[];
-  apply: (photos: Photo[], ids: string[], roll: boolean, place: boolean) => void; close: () => void;
+  apply: (photos: Photo[], ids: string[], roll: boolean, place: boolean, output: boolean) => void; close: () => void;
 }) {
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -21,20 +21,26 @@ export function BatchDialog({ current, photos, initialIds = [], apply, close }: 
   const { query, setQuery, search, shown, shownIds } = usePhotoSearch(candidates);
   const outsideSearch = search ? targets.length - shownIds.filter(id => selected.has(id)).length : 0;
   const [roll, setRoll] = useState(false);
-  const hasPlace = canSavePlace(current.edit);
-  const replacesPlace = (photo: Photo) => !!photo.edit.caption.trim() && photo.edit.caption !== current.edit.caption;
-  const [copyPlace, setCopyPlace] = useState(() => hasPlace && !candidates.some(replacesPlace));
+  const [output, setOutput] = useState(false);
+  const [copyPlace, setCopyPlace] = useState(false);
+  const cover = current.edit.frame === 'magazine';
+  const text = cover ? coverText(current.edit) : { caption: canSavePlace(current.edit) ? current.edit.caption : undefined, subtitle: undefined };
+  const hasPlace = !!(text.caption || text.subtitle);
   const place = hasPlace && copyPlace;
-  const replaced = place ? targets.filter(replacesPlace).length : 0;
+  const replaced = targets.filter(({ edit }) => {
+    const subtitle = edit.frameDesign?.studio?.magazine?.subtitle;
+    return (text.caption && edit.caption.trim() && edit.caption !== text.caption)
+      || (text.subtitle && subtitle?.trim() && subtitle !== text.subtitle);
+  }).length;
   const [error, setError] = useState('');
   const preview = useMemo(() => {
     if (!targets.length) return;
     try {
-      return { photos: previewFrameBatch(current, targets, roll, place) };
+      return { photos: previewFrameBatch(current, targets, roll, place, output) };
     } catch (reason) {
       return { error: reason instanceof Error ? reason.message : '적용 전 프레임을 준비하지 못했습니다.' };
     }
-  }, [current, targets, roll, place]);
+  }, [current, targets, roll, place, output]);
 
   useEffect(() => {
     const el = dialog.current!;
@@ -46,7 +52,7 @@ export function BatchDialog({ current, photos, initialIds = [], apply, close }: 
     if (!preview?.photos) return;
     try {
       const byId = new Map(preview.photos.map(photo => [photo.id, photo]));
-      apply(photos.map(photo => byId.get(photo.id) ?? photo), [...byId.keys()], roll, place);
+      apply(photos.map(photo => byId.get(photo.id) ?? photo), [...byId.keys()], roll, place, output);
       close();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '프레임을 적용할 수 없습니다.');
@@ -62,14 +68,17 @@ export function BatchDialog({ current, photos, initialIds = [], apply, close }: 
     <header><h2 id={title}>선택한 사진에 프레임 적용</h2><button type="button" onClick={close}>닫기</button></header>
     <div className="frame-batch-body">
       <p>기준 사진 · <strong>{current.name}</strong></p>
-      <label><input type="checkbox" checked={roll} onChange={event => setRoll(event.target.checked)}/> 출력 규격과 촬영 정보도 함께 적용</label>
+      <p>프레임 모양·위치는 기본으로 복사합니다.</p>
+      <label><input type="checkbox" checked={output} onChange={event => setOutput(event.target.checked)} /> 비율·인쇄 규격</label>
+      <label><input type="checkbox" checked={roll} onChange={event => setRoll(event.target.checked)} /> 촬영 정보·작가명</label>
+      {roll && <p>직접 입력한 카메라·렌즈·원필름·작가명과 표시 설정을 복사합니다.</p>}
       {hasPlace && <label className="frame-batch-place">
-        <input type="checkbox" checked={place} onChange={event => setCopyPlace(event.target.checked)}/>
-        지명·문구 “{current.edit.caption}” 함께 적용
+        <input type="checkbox" checked={place} onChange={event => setCopyPlace(event.target.checked)} />
+        {cover ? [text.caption && '표지 제목', text.subtitle && '부제목'].filter(Boolean).join('·') : '지명·문구'} “{[text.caption, text.subtitle].filter(Boolean).join(' / ')}”
       </label>}
-      <p>{roll ? '카메라·렌즈·필름·작가명도 복사합니다.' : '촬영 정보와 출력 규격은 유지합니다.'}
-        {' '}{place ? '문구는 나중에 수정할 수 있습니다.' : '사진별 문구는 유지합니다.'}</p>
-      {replaced > 0 && <p className="frame-warning" role="status">선택한 사진 중 {replaced}장의 기존 문구를 바꿉니다.</p>}
+      {place && <p className={replaced ? 'frame-warning' : undefined} role="status">
+        선택한 사진 중 {replaced}장의 기존 문구를 바꿉니다. 기준 사진에서 비어 있는 항목은 복사하지 않습니다.
+      </p>}
       <fieldset>
         <legend>적용할 사진 · {targets.length}장</legend>
         <div className="batch-choices">

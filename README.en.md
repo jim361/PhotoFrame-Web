@@ -1,10 +1,10 @@
 <p align="right"><a href="README.md">한국어</a> &nbsp;·&nbsp; <strong>English</strong> &nbsp;·&nbsp; <a href="README.ja.md">日本語</a></p>
 
-# PhotoFrame Web 1.0.0
+# PhotoFrame Web 1.0.1
 
 Frame your photos in the browser and add the camera, lens and film you used.
 
-**[Open editor](https://jim361.github.io/PhotoFrame-Web/)** · [Offline HTML](https://github.com/jim361/PhotoFrame-Web/releases/download/release-1.0.0/PhotoFrame-Web-1.0.0.html) · [Start screen](docs/assets/readme/web-start.png) · [Layout engine](src/frame-ui/solverCanvas.ts) · [Build and tests](docs/BUILD.md)
+**[Open editor](https://jim361.github.io/PhotoFrame-Web/)** · [Offline HTML](https://github.com/jim361/PhotoFrame-Web/releases/download/release-1.0.1/PhotoFrame-Web-1.0.1.html) · [Start screen](docs/assets/readme/web-start.png) · [Layout engine](src/frame-ui/solverCanvas.ts) · [Build and tests](docs/BUILD.md)
 
 [![A Tokyo sunset with a blurred background and frame previews of the same photo on the right](docs/assets/readme/web-editor.png)](docs/assets/readme/web-editor.png)
 

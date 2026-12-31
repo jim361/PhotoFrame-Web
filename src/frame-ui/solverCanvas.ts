@@ -197,9 +197,18 @@ function captureClip(r: Rect, region: Rect) {
     height: Math.max(0, Math.min(region.y + region.height, Math.ceil(r.y + r.height)) - y) };
 }
 
+// Use the same text envelope for drag handles, clipping and final output.
+function linkedCoverBlock(layout: LayoutPlan, edit: DesignFrameSettings) {
+  if (edit.frame !== 'magazine' || studioOptions(edit).coverTitleMode !== 'linked') return;
+  const title = layout.text.find(line => line.role === 'caption')?.block;
+  const subtitle = layout.text.find(line => line.role === 'subtitle')?.block;
+  if (title && subtitle) return envelope([title, subtitle]);
+}
+
 function projectedSlots(layout: LayoutPlan, projection: FrameProjection, region: Rect,
   positions: Partial<Record<Role, Point>> | undefined, explicitLogoHeight?: number, capturePosition?: Point,
-  captureArea?: Rect, signature?: { studio: StudioOptions; sourceShortEdge: number; hasSlotPosition: boolean }, shadow?: number) {
+  captureArea?: Rect, signature?: { studio: StudioOptions; sourceShortEdge: number; hasSlotPosition: boolean }, shadow?: number,
+  linkedCover?: Rect) {
   const clipSlots: Partial<Record<Role, Rect>> = {};
   const regionOffsets: Partial<Record<Role, Point>> = {};
   const decoration: Rect[] = [];
@@ -216,7 +225,8 @@ function projectedSlots(layout: LayoutPlan, projection: FrameProjection, region:
     const lines = layout.text.filter(line => line.role === role);
     const block = role === 'logo' ? layout.logo?.ink : lines[0]?.block;
     const grouped = !!layout.captureBlock && captureBlockRoles.some(member => member === role);
-    const position = grouped ? undefined : positions?.[role];
+    const linked = linkedCover && (role === 'caption' || role === 'subtitle') ? linkedCover : undefined;
+    const position = grouped ? undefined : positions?.[linked ? 'caption' : role];
     if (role === 'logo' && block && !grouped && explicitLogoHeight !== undefined) {
       // Resolve the requested size after layout so gallery height and neighboring text stay fixed.
       const original = projectFrameRect(block, projection), aspect = block.width / block.height;
@@ -243,11 +253,7 @@ function projectedSlots(layout: LayoutPlan, projection: FrameProjection, region:
       regionOffsets[role] = captureOffset;
       decoration.push(clip);
     } else if (position && block) {
-      const box = projectFrameRect(block, projection);
-      const delta = {
-        x: region.x + Math.max(0, region.width - box.width) * position.x - box.x,
-        y: region.y + Math.max(0, region.height - box.height) * position.y - box.y,
-      };
+      const delta = positionDelta(region, projectFrameRect(linked ?? block, projection), position)!;
       regionOffsets[role] = delta;
       // The large 8-bit path allocates only the rows that can contain decorations.
       const ink = lines.length ? lines.map(line => line.ink) : [block];
@@ -293,14 +299,17 @@ export function projectSolverLayout(layout: LayoutPlan, photoWidth: number, edit
   const { geometry, projection, logicalFooterHeight } = projectFrameGeometry(layout, photoWidth, edit, maxEdge);
   const region = solverRegion(geometry, edit);
   const area = captureBlockHeight(edit) === undefined ? undefined : captureBlockArea(region, geometry, geometry.card);
-  const positions = usesSolverLayout(edit) ? edit.frameDesign?.regionPositions?.[edit.frame] : undefined;
+  const saved = usesSolverLayout(edit) ? edit.frameDesign?.regionPositions?.[edit.frame] : undefined;
   const capturePosition = area || edit.frame === 'none' ? undefined : edit.frameDesign?.captureBlockPositions?.[edit.frame];
   const studio = studioOptions(edit), sourceShortEdge = Math.min(layout.photoRect.width, layout.photoRect.height) * photoWidth / layout.photoRect.width;
   const signature = isSignature(edit.frame)
     ? { studio, sourceShortEdge, hasSlotPosition: edit.frameDesign?.slotPositions?.logo !== undefined } : undefined;
   const shadow = edit.frame === 'magazine' && studio.shadow ? .0025 * sourceShortEdge * projection.scale : undefined;
+  const positions = edit.frame === 'magazine' && studio.coverTitleMode === 'separate'
+    ? { ...saved, subtitle: { x: (studio.subtitleX ?? 50) / 100, y: (studio.subtitleY ?? 30) / 100 } } : saved;
   return { geometry, projection, logicalFooterHeight,
-    ...projectedSlots(layout, projection, region, positions, explicitLogoHeight, capturePosition, area, signature, shadow && shadow * 5),
+    ...projectedSlots(layout, projection, region, positions, explicitLogoHeight, capturePosition, area, signature, shadow && shadow * 5,
+      linkedCoverBlock(layout, edit)),
     ...(shadow && { shadow }), ...(signature && studio.dividerColor && { dividerColor: studio.dividerColor }) };
 }
 
@@ -410,7 +419,7 @@ function captureElements(solver: SolverCanvasPayload, edit: DesignFrameSettings)
     elements.push({ id, block: id === 'caption' || id === 'author' || id === 'film' || id === 'camera' ? id : 'captureDetails',
       text: role === 'filmCode' ? first.text : solver.content[role] ?? first.text,
       slot: box(first.slot, captureBlockBounds && captureBlockRoles.some(member => member === role) ? delta : undefined),
-      box: box(first.block, delta),
+      box: box(role === 'caption' ? linkedCoverBlock(layout, edit) ?? first.block : first.block, delta),
       baseline: (projection.y + first.baselineY * projection.scale + (delta?.y ?? 0)) / geometry.height,
       textStyle: { font: validCaptionFont(first.fontKey) ? first.fontKey : undefined, weight: first.weight },
       ...(first.sizeFitted && { sizeFitted: true, fittedSize }) });
@@ -501,6 +510,7 @@ export async function paintSolverDecorations(ctx: CanvasRenderingContext2D, solv
     }
   } finally { ctx.restore(); }
   if (capture) {
+    if (footerLayout && layout.text.some(line => line.role === 'subtitle' && line.text.trim())) footerLayout.hasSubtitle = true;
     capture.footerLayout = footerLayout;
     capture.footerHeightPercent = solver.footerHeight.footerHeightPercent;
     capture.minFooterHeightPercent = solver.footerHeight.minFooterHeightPercent;

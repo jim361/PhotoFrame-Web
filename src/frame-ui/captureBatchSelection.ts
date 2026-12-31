@@ -1,6 +1,6 @@
 import type { Photo } from '../photos';
 import { hasCaptureValues, missingCaptureValues, patchCaptureValues } from './captureValues.ts';
-import type { CaptureValues } from './captureValues';
+import type { CaptureValues, CaptureVisibility } from './captureValues';
 
 export function groupCaptureBatchPhotos(photos: readonly Photo[], filmName?: string) {
   const groups = {
@@ -20,7 +20,7 @@ export function groupCaptureBatchPhotos(photos: readonly Photo[], filmName?: str
   return groups;
 }
 
-export function captureBatchChangeCount(photos: readonly Photo[], values: CaptureValues, show: boolean, fillMissing: boolean) {
+export function captureBatchChangeCount(photos: readonly Photo[], values: CaptureValues, show: boolean | CaptureVisibility, fillMissing: boolean) {
   if (!hasCaptureValues(values)) return 0;
   return photos.reduce((count, { edit, metadata }) => {
     const changes = fillMissing ? missingCaptureValues(edit, metadata, values) : values;

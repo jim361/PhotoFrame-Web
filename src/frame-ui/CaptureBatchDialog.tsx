@@ -1,18 +1,23 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Photo } from '../photos';
 import { captureBatchChangeCount, groupCaptureBatchPhotos } from './captureBatchSelection.ts';
-import { captureValueKeys, captureValueLabel, validCaptureValues } from './captureValues';
-import type { CaptureBatchRequest, CaptureValueKey, CaptureValues } from './captureValues';
+import { captureValueKeys, captureValueLabel, captureValues, defaultCaptureValues, missingCaptureValues, validCaptureValues } from './captureValues';
+import type { CaptureBatchRequest, CaptureValueKey, CaptureValues, CaptureVisibility } from './captureValues';
 import { metadataInputLabels } from './MetadataInput';
 import './capture-batch-dialog.css';
 
-const commonFields: readonly CaptureValueKey[] = ['camera', 'lens', 'filmName', 'author', 'iso'];
+const visibilityLabels = { keep: '기존 표시 유지', show: '표시', hide: '숨김' } as const;
+
+function describeValue(value: CaptureValues[CaptureValueKey]) {
+  if (value === undefined) return '미입력';
+  return value === '' || value === null ? '비움' : String(value);
+}
 
 export default function CaptureBatchDialog({ listImage, request, photos, currentId, initialPhotoIds = [], apply, close }: {
   listImage?: (src: string) => string;
   request: CaptureBatchRequest; photos: Photo[]; currentId: string;
   initialPhotoIds?: readonly string[];
-  apply: (ids: string[], values: CaptureValues, show: boolean, fillMissing: boolean) => void; close: () => void;
+  apply: (ids: string[], values: CaptureValues, visibility: CaptureVisibility, fillMissing: boolean) => void; close: () => void;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -25,13 +30,14 @@ export default function CaptureBatchDialog({ listImage, request, photos, current
   // Carry explicit gallery selections into general copy, never into a new roll.
   const [selected, setSelected] = useState<string[]>(() => roll || single ? [] :
     [...groups.same, ...groups.unrecorded].filter(photo => initialPhotoIds.includes(photo.id)).map(photo => photo.id));
-  const [fields, setFields] = useState<CaptureValueKey[]>(() => available.filter(key => {
-    const value = request.values[key];
-    return value !== null && value !== '' && (single || commonFields.includes(key));
-  }));
-  const [show, setShow] = useState(roll);
+  const [fields, setFields] = useState<CaptureValueKey[]>(() => {
+    const defaults = defaultCaptureValues(request.values);
+    return available.filter(key => defaults[key] !== undefined);
+  });
+  const [visibility, setVisibility] = useState<CaptureVisibility>('keep');
   const [overwrite, setOverwrite] = useState(false);
   const [allowProtected, setAllowProtected] = useState(false);
+  const [preview, setPreview] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -47,13 +53,13 @@ export default function CaptureBatchDialog({ listImage, request, photos, current
   const values = Object.fromEntries(available.filter(key => fields.includes(key)).map(key => [key, request.values[key]]));
   const valid = validCaptureValues(values);
   const fillMissing = !single && !overwrite;
-  const changed = valid ? captureBatchChangeCount(selectedPhotos, values, show, fillMissing) : 0;
+  const changed = valid ? captureBatchChangeCount(selectedPhotos, values, visibility, fillMissing) : 0;
   const unchanged = selectedPhotos.length - changed;
 
   function submit() {
     if (!valid || !changed) return;
     try {
-      apply(selectedPhotos.map(photo => photo.id), values, show, fillMissing);
+      apply(selectedPhotos.map(photo => photo.id), values, visibility, fillMissing);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '촬영 정보를 적용하지 못했습니다.');
     }
@@ -94,15 +100,26 @@ export default function CaptureBatchDialog({ listImage, request, photos, current
         <fieldset className="capture-batch-fields">
           <legend>바꿀 항목 · {fields.length}개</legend>
           {available.map(key => <label key={key}>
-            <input type="checkbox" name="capture-batch-field" value={key} checked={fields.includes(key)} onChange={event => {
+            <input type="checkbox" name="capture-batch-field" value={key} checked={fields.includes(key)}
+              disabled={key === 'author' && visibility === 'hide'} onChange={event => {
               const checked = event.target.checked;
               setFields(items => checked ? [...items, key] : items.filter(item => item !== key));
             }} />
-            <span>{captureValueLabel(key, metadataInputLabels)} · {request.values[key] === '' ? '비움' : request.values[key] ?? '비움'}</span>
+            <span>{captureValueLabel(key, metadataInputLabels)} · {describeValue(request.values[key])}</span>
           </label>)}
         </fieldset>
-        <label><input type="checkbox" name="capture-batch-show" checked={show} onChange={event => setShow(event.target.checked)} />
-          {' '}적용한 항목을 프레임에 표시</label>
+        <fieldset className="capture-batch-fields">
+          <legend>적용할 항목의 표시 방식</legend>
+          {(Object.keys(visibilityLabels) as CaptureVisibility[]).map(mode => <label key={mode}>
+            <input type="radio" name="capture-batch-visibility" value={mode} checked={visibility === mode} onChange={() => {
+              if (mode === 'hide') setFields(keys => keys.filter(key => key !== 'author'));
+              setVisibility(mode);
+            }} />
+            {visibilityLabels[mode]}
+          </label>)}
+        </fieldset>
+        {available.includes('author') && <p>작가명은 입력하면 표시되므로 숨김을 선택하면 복사에서 제외합니다.</p>}
+        {fields.some(key => key === 'date' || key === 'time') && <p>선택한 촬영 날짜나 시간이 대상 사진에 복사됩니다.</p>}
       </div>
       <div className="capture-batch-targets">
         {single ? <>
@@ -142,6 +159,20 @@ export default function CaptureBatchDialog({ listImage, request, photos, current
             <p>{overwrite ? '선택한 항목의 기존 기록과 직접 비운 값도 바꿉니다.' : '빈 항목만 채웁니다. 기존 기록과 직접 비운 값은 보호합니다.'}</p>
           </div>
         </>}
+        {valid && selectedPhotos.length > 0 && fields.length > 0 && <details onToggle={event => setPreview(event.currentTarget.open)}>
+          <summary>사진별 적용 항목 확인</summary>
+          {preview && selectedPhotos.map(photo => {
+            const before = captureValues(photo.edit, photo.metadata);
+            const applied = fillMissing ? missingCaptureValues(photo.edit, photo.metadata, values) : values;
+            const labels = fields.filter(key => applied[key] !== undefined).map(key => {
+              const label = captureValueLabel(key, metadataInputLabels);
+              const from = describeValue(before[key]), to = describeValue(applied[key]);
+              return from === to ? label + ' ' + to : label + ' ' + from + ' → ' + to;
+            });
+            return <p key={photo.id}><strong>{photo.name}</strong> · {labels.join(' · ') || '기존 값 유지'}</p>;
+          })}
+        </details>}
+        {!fields.length && <p>바꿀 항목을 선택하세요.</p>}
         {!valid && <p role="alert">적용할 촬영 정보의 형식을 확인해 주세요.</p>}
         {error && <p role="alert">{error}</p>}
       </div>

@@ -27,3 +27,20 @@ export function frameFooterPixels(footer: Rect, frame: Size, raster: Size): Rect
   const height = Math.round((footer.y + footer.height) * sy) - y;
   if (width && height) return { x, y, width, height };
 }
+
+// The strip and its handles use the same integer raster edges, including on a matted output.
+export function frameFooterDisplay(crop: Rect, raster: Size, display: Size, viewport: Size, fit: boolean) {
+  const whole = Math.min(viewport.width / crop.width, viewport.height / crop.height);
+  const scale = fit ? whole : Math.max(whole, 1.5 * display.width / raster.width, 1.5 * display.height / raster.height);
+  return {
+    width: crop.width * scale, height: crop.height * scale,
+    projection: { x: crop.x / raster.width, y: crop.y / raster.height,
+      width: crop.width / raster.width, height: crop.height / raster.height },
+  };
+}
+
+// Center a newly selected handle, then let small nudges move visibly until the edge is reached.
+export function frameFooterScroll(offset: number, extent: number, visible: number, start: number, size: number, center: boolean) {
+  if (!center && start >= offset && start + size <= offset + visible) return offset;
+  return Math.max(0, Math.min(extent - visible, start + (size - visible) / 2));
+}

@@ -1,6 +1,8 @@
 import { frameCaptureMetadata, frameMetadataState, metadataOverrideKeys, validMetadataOverrides } from './metadataOverrides.ts';
 import type { FrameMetadataOverrides, MetadataOverrideKey } from './metadataOverrides';
-import { designOptions, isDesignedFrame, rememberedFrameDesignFields, rememberedFrameTextFields } from './settings.ts';
+import { designOptions, inheritedFrameTextColor, isDesignedFrame, rememberedFrameDesignFields, rememberedFrameTextFields } from './settings.ts';
+import { blurredPrintUsesDarkInk } from './socialFrame.ts';
+import { studioOptions } from './studio.ts';
 import type { DesignFrameSettings, DesignMetadata, FrameDesign, FrameKind, InformationField } from './settings';
 
 export const numericCaptureFields = ['iso', 'focalLength', 'aperture', 'shutter'] as const;
@@ -9,6 +11,7 @@ export const captureValueKeys = ['camera', 'lens', 'filmName', 'author', 'date',
 
 export type CaptureValueKey = typeof captureValueKeys[number];
 export type CaptureValues = FrameMetadataOverrides & { filmName?: string; author?: string };
+export type CaptureVisibility = 'keep' | 'show' | 'hide';
 export type CaptureBatchRequest = { label: string; values: CaptureValues; scope: 'current' | 'selected' | 'roll' };
 
 export function hasCaptureValues(values: CaptureValues) {
@@ -42,12 +45,16 @@ export function captureValues(edit: DesignFrameSettings, metadata?: DesignMetada
   };
 }
 
-export function rollCaptureValues(edit: DesignFrameSettings, metadata?: DesignMetadata): CaptureValues {
-  const values = captureValues(edit, metadata);
+export function defaultCaptureValues(values: CaptureValues): CaptureValues {
   return Object.fromEntries((['camera', 'lens', 'filmName'] as const).flatMap(key => {
-    const value = values[key]?.trim();
-    return value ? [[key, value]] : [];
+    const value = values[key];
+    return typeof value === 'string' && value.trim() ? [[key, value]] : [];
   }));
+}
+
+export function rollCaptureValues(edit: DesignFrameSettings, metadata?: DesignMetadata): CaptureValues {
+  const values = defaultCaptureValues(captureValues(edit, metadata));
+  return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, String(value).trim()]));
 }
 
 export function missingCaptureValues(edit: DesignFrameSettings, metadata: DesignMetadata | undefined, values: CaptureValues): CaptureValues {
@@ -145,17 +152,56 @@ export function capturePanelEdit(edit: DesignFrameSettings): DesignFrameSettings
   return { ...edit, frameDesign: { ...edit.frameDesign, basicCapture: true, dateStyle: 'dots', fields } };
 }
 
-export function patchCaptureValues(edit: DesignFrameSettings, values: CaptureValues, show: boolean): Partial<DesignFrameSettings> {
+// Check the saved selection before capturePanelEdit synthesizes fields for a legacy frame.
+export function hasCaptureSelection(edit: DesignFrameSettings) {
+  return edit.frameDesign?.fields !== undefined || (!isDesignedFrame(edit.frame) && edit.captureFields !== undefined);
+}
+
+export function filmNameEditPatch(edit: DesignFrameSettings, filmName: string): Partial<DesignFrameSettings> {
+  const panel = capturePanelEdit(edit);
+  const design = { ...panel.frameDesign };
+  const selected = designOptions(panel).fields;
+  if (!hasCaptureSelection(edit) && filmName.trim() && edit.filmName === undefined && !selected.includes('film')) {
+    design.fields = [...selected, 'film'];
+  } else if (design.fields) design.fields = [...design.fields];
+  return { filmName, frameDesign: design };
+}
+
+export function automaticFrameTextColor(edit: DesignFrameSettings) {
+  if (edit.frame === 'blurred-print') return blurredPrintUsesDarkInk(studioOptions(edit)) ? '#151515' : '#ffffff';
+  return inheritedFrameTextColor({ ...edit, frameDesign: { ...edit.frameDesign, textColor: 'auto' } });
+}
+
+export function nameOnlyPatch(edit: DesignFrameSettings, name: 'author' | 'camera'): Partial<DesignFrameSettings> {
+  const design: FrameDesign = { ...capturePanelEdit(edit).frameDesign, fields: name === 'camera' ? ['camera'] : [] };
+  if (design.filmCode) design.filmCode = { ...design.filmCode, user_override_visible: false };
+  if (edit.frame === 'white') delete design.whiteLogo;
+  else if (edit.frame === 'instant') delete design.instantLogo;
+  else if (edit.frame !== 'none') design.logo = 'none';
+  return { frameDesign: design };
+}
+
+export function patchCaptureValues(edit: DesignFrameSettings, values: CaptureValues, visibility: CaptureVisibility | boolean): Partial<DesignFrameSettings> {
   if (!validCaptureValues(values) || !hasCaptureValues(values)) throw new Error('적용할 촬영 정보를 선택해 주세요.');
   const { filmName, author, ...metadata } = values;
-  // A hidden copy can keep the legacy renderer, including its saved date and settings labels.
-  const staysHidden = !show && author === undefined && filmName === undefined
+  const show = visibility === true || visibility === 'show';
+  const hide = visibility === 'hide';
+  if (hide && author !== undefined) throw new Error('작가명은 따로 숨길 수 없습니다. 작가명을 제외해 주세요.');
+  // Preserve legacy date and settings labels if none of the copied values are on display.
+  const keepLegacy = !isDesignedFrame(edit.frame) && !edit.frameDesign?.basicCapture
+    && !show && author === undefined && filmName === undefined
     && !legacyInformationFields(edit).some(field => field !== 'film' && metadata[field] !== undefined);
-  const frameEdit = staysHidden ? edit : capturePanelEdit(edit);
+  const frameEdit = keepLegacy ? edit : capturePanelEdit(edit);
   const design: FrameDesign = { ...frameEdit.frameDesign };
   if (author !== undefined) design.author = author;
   if (Object.keys(metadata).length) design.metadataOverrides = { ...design.metadataOverrides, ...metadata };
-  if (show) {
+  if (hide && !keepLegacy) {
+    design.fields = designOptions(frameEdit).fields.filter(field => {
+      if (field === 'film') return filmName === undefined;
+      if (field === 'focalLength' && metadata.focalLength35mm !== undefined) return false;
+      return metadata[field] === undefined;
+    });
+  } else if (show) {
     const fields = new Set(designOptions(frameEdit).fields);
     for (const key of metadataOverrideKeys) {
       const value = metadata[key];

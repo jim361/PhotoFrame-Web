@@ -1,3 +1,4 @@
+import { luminance } from './frameContrast';
 import { useId, useRef } from 'react';
 import { frameStyleSizeMax, frameStyleSizeMin } from '../frameText';
 import { FramePercentInput } from './FramePercentInput';
@@ -7,17 +8,17 @@ import type { ReactNode } from 'react';
 import { LocalLogoLibrary } from './LocalLogoLibrary';
 import { brandCatalog, frameLogoId, frameLogoKey, missingLogo, selectedLogo } from './brandCatalog';
 import { availableInformation, frameContent } from './content';
-import { designOptions, filmTokenLimit, frameBackgrounds, frameLogoSize, frameTextColor, informationFields, informationLabels, instantFitLabels, isDesignedFrame, isInstantFrame, isSocialFrame, setCaptureBlockHeight, solverTemplate, validFilmToken, withFrameLogoSize, withoutPalettePosition } from './settings';
+import { designOptions, filmTokenLimit, frameBackgrounds, frameLogoSize, informationFields, informationLabels, instantFitLabels, isDesignedFrame, isInstantFrame, isSocialFrame, setCaptureBlockHeight, solverTemplate, validFilmToken, withFrameLogoSize, withoutPalettePosition } from './settings';
 import type { DesignFrameSettings, DesignMetadata, FilmCode, FrameDesign, InformationField } from './settings';
 import { useFrameTextInput } from './useFrameTextInput';
 import { effectiveFrameLayout } from './layoutControls';
 import { MetadataInput, metadataEditPatch, metadataRestorePatch } from './MetadataInput';
-import { capturePanelEdit, captureValues, hasCaptureValues, rollCaptureValues } from './captureValues';
+import { automaticFrameTextColor, capturePanelEdit, captureValues, filmNameEditPatch, hasCaptureValues, nameOnlyPatch, rollCaptureValues } from './captureValues';
 import type { CaptureBatchRequest } from './captureValues';
 import { footerElementLabels } from './footerElementLabels.ts';
 import { frameCaptureMetadata, frameMetadataState, metadataInputValue, parseMetadataInput } from './metadataOverrides';
 import type { MetadataOverrideKey } from './metadataOverrides';
-import { fittedCaptureElements, fittedPercentLabel } from './previewCapture.ts';
+import { blurContrastKey, fittedCaptureElements, fittedPercentLabel } from './previewCapture.ts';
 import type { FooterPreview } from './previewCapture.ts';
 
 const numericFields: readonly InformationField[] = ['iso', 'focalLength', 'aperture', 'shutter'];
@@ -32,12 +33,6 @@ const logoPositions = [
 
 export type FrameView = 'shape' | 'capture' | 'content' | 'placement' | 'output';
 
-function luminance(hex: string) {
-  return [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
-    const channel = Number.parseInt(hex.slice(1 + 2 * index, 3 + 2 * index), 16) / 255;
-    return sum + weight * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
-  }, 0);
-}
 
 function useFilmTokenInput(edit: DesignFrameSettings, value: string | null, commit: (value: string | null) => void) {
   return useFrameTextInput(edit, 'metadata', value ?? '', text => commit(text || null), {
@@ -188,11 +183,8 @@ export function DesignControls({ edit, update, metadata, photoSize, measuredBloc
       <span className="slider-extremes"><span>{axis === 'x' ? '왼쪽' : '위'}</span><span>{axis === 'x' ? '오른쪽' : '아래'}</span></span>
     </label>;
   }
-  function captureDesign(patch: Partial<FrameDesign>): FrameDesign {
-    return mergeFrameDesign(captureEdit.frameDesign, patch);
-  }
   function changeCapture(patch: Partial<FrameDesign>) {
-    update({ frameDesign: captureDesign(patch) });
+    update({ frameDesign: mergeFrameDesign(captureEdit.frameDesign, patch) });
   }
   function toggleScannerCandidate() {
     const { acceptScannerExif, ...design } = captureEdit.frameDesign ?? {};
@@ -202,15 +194,17 @@ export function DesignControls({ edit, update, metadata, photoSize, measuredBloc
   const camera = useFrameTextInput(edit, 'metadata', metadataInputValue('camera', inputValues.camera.value), value => update(metadataEditPatch(edit, 'camera', value, metadata)), {
     maxLength: 100, error: text => { const parsed = parseMetadataInput('camera', text); return 'error' in parsed ? parsed.error : ''; },
   });
-  const film = useFrameTextInput(edit, 'filmName', edit.filmName ?? '', value => update({ filmName: value,
-    frameDesign: captureDesign(value.trim() && edit.filmName === undefined && !selected.includes('film')
-      ? { fields: [...selected, 'film'] } : {}) }));
+  const film = useFrameTextInput(edit, 'filmName', edit.filmName ?? '', value => update(filmNameEditPatch(edit, value)));
   const hasText = [content.caption, content.author, content.camera, content.lens, content.film, content.settings, content.dateTime].some(line => line.trim());
-  const background = edit.frame === 'blurred-print' ? frameBackgrounds.black : paperColor ?? frameBackgrounds[options.background];
-  const autoTextColor = frameTextColor(edit.frame, { background: options.background, textColor: 'auto' });
+  const autoTextColor = automaticFrameTextColor(edit);
+  const blur = edit.frame === 'blurred-print';
+  const measured = blur ? blockLayout?.blurContrast : undefined;
+  const stale = measured && measured.key !== blurContrastKey(edit);
+  const alternative = stale ? undefined : measured?.recommendation;
+  const background = paperColor ?? frameBackgrounds[options.background];
   const textColor = options.textColor === 'auto' ? autoTextColor : options.textColor;
   const levels = [luminance(textColor), luminance(background)];
-  const lowContrast = !magazine && options.textColor !== 'auto' && hasText
+  const lowContrast = !blur && !magazine && options.textColor !== 'auto' && hasText
     && (Math.max(...levels) + .05) / (Math.min(...levels) + .05) < 4.5;
   const cameraHidden = !!inputValues.camera.value && !selected.includes('camera');
   const authorOnly = !content.caption;
@@ -235,7 +229,7 @@ export function DesignControls({ edit, update, metadata, photoSize, measuredBloc
         checked={checked} disabled={!present && !checked}
         onChange={event => changeCapture({ fields: event.target.checked ? [...selected, field] : selected.filter(item => item !== field) })} />
       <span><strong>{informationLabels[field]}</strong><span id={`${id}-info-${field}`}>{present
-        ? field === 'film' || inputValues[field === 'focalLength' && captureOptions.focalLength === 'equivalent' ? 'focalLength35mm' : field as MetadataOverrideKey]?.manual ? '직접 입력' : '원본에서 자동'
+        ? !checked ? '기록됨 · 숨김' : field === 'film' || inputValues[field === 'focalLength' && captureOptions.focalLength === 'equivalent' ? 'focalLength35mm' : field as MetadataOverrideKey]?.manual ? '직접 입력' : '원본에서 자동'
         : legacySummary && numericFields.includes(field) ? checked
           ? '개별 값 없음 · 이전 요약의 선택 항목'
           : '개별 값 없음 · 이전 촬영값 요약 스위치로 함께 표시'
@@ -253,10 +247,10 @@ export function DesignControls({ edit, update, metadata, photoSize, measuredBloc
   function displaySwitch(field: 'camera' | 'lens' | 'film') {
     const checked = selected.includes(field);
     const present = available.includes(field);
-    const status = present ? checked ? '표시' : '숨김' : checked ? '입력 시 표시' : '정보 없음';
+    const status = present ? checked ? '표시' : '기록됨 · 숨김' : checked ? '입력 시 표시' : '정보 없음';
     return <label className="capture-switch" title={`${informationLabels[field]} · ${status}`}>
       <span className="sr-only" id={`${id}-info-${field}`}>{!present ? '정보 없음'
-        : field === 'film' || inputValues[field].manual ? '직접 입력' : '원본에서 자동'}</span>
+        : !checked ? status : field === 'film' || inputValues[field].manual ? '직접 입력' : '원본에서 자동'}</span>
       <input type="checkbox" aria-label={`${informationLabels[field]} 표시`} aria-describedby={`${id}-info-${field}`} checked={checked} disabled={!present && !checked}
         onChange={event => changeCapture({ fields: event.target.checked ? [...selected, field] : selected.filter(item => item !== field) })} />
     </label>;
@@ -302,6 +296,29 @@ export function DesignControls({ edit, update, metadata, photoSize, measuredBloc
         <input id={`${id}-text-color`} type="color" aria-label="글자 색" value={options.textColor}
           onChange={event => change({ textColor: event.target.value })} />
       </label>}
+      {blur && hasText && <div className="frame-inline-notice" data-blur-contrast="">
+        <p className="control-note" role="status">
+          {stale ? '새 미리보기에서 대비를 다시 측정하고 있습니다.' : !measured
+            ? '글자 위치의 배경 대비를 측정할 수 없습니다. 미리보기에서 직접 확인하세요.'
+            : `가장 낮은 대비 · ${footerElementLabels[measured.weakest]} 약 ${measured.currentRatio.toFixed(1)}:1${measured.currentRatio < 4.5 ? ' · 낮음' : ''}`}
+        </p>
+        {measured && !stale && <>
+          {alternative ? <>
+            <p className="control-note">해당 위치의 배경색 예시{' '}
+              <span style={{ backgroundColor: measured.background, padding: '3px 6px' }}>
+                <span style={{ color: textColor }}>현재</span>{'　'}
+                <span style={{ color: alternative.color }}>대안</span>
+              </span>
+            </p>
+            <button type="button" className="frame-action" data-blur-contrast-apply=""
+              onClick={() => { change({ textColor: alternative.color }); textModeRef.current?.focus(); }}>
+              전체 글자에 {alternative.color === '#000000' ? '검정' : '흰색'} 적용 · 최저 약 {alternative.ratio.toFixed(1)}:1
+            </button>
+          </> : <p className="control-note">검정이나 흰색으로 바꿔도 최저 대비가 높아지지 않습니다.</p>}
+          {(alternative?.ratio ?? measured.currentRatio) < 4.5 &&
+            <p className="frame-warning">글자가 잘 보이지 않을 수 있습니다. 글자 위치나 배경 밝기를 조절해 보세요.</p>}
+        </>}
+      </div>}
       {lowContrast && <div className="frame-inline-notice">
         <p className="frame-warning" role="status">글자와 프레임 색이 비슷해 읽기 어려울 수 있습니다.</p>
         <button type="button" className="frame-action" onClick={() => {
@@ -521,9 +538,9 @@ export function DesignControls({ edit, update, metadata, photoSize, measuredBloc
               <MetadataInput edit={edit} metadata={metadata} update={update} field="date" />
               {visibility('date')}
               <div className="frame-metadata-actions frame-name-actions" role="group" aria-label="이름 중심으로 표시">
-                <button type="button" disabled={!content.author} onClick={() => changeCapture({ fields: [], logo: 'none' })}>
+                <button type="button" disabled={!content.author} onClick={() => update(nameOnlyPatch(edit, 'author'))}>
                   {authorOnly ? '작가명만' : '작가명과 문구'}</button>
-                <button type="button" disabled={!available.includes('camera')} onClick={() => changeCapture({ fields: ['camera'], logo: 'none' })}>
+                <button type="button" disabled={!available.includes('camera')} onClick={() => update(nameOnlyPatch(edit, 'camera'))}>
                   {cameraOnly ? '카메라명만' : !content.caption ? '카메라명과 작가명' : '카메라명과 기존 문구'}</button>
               </div>
               <details className="context-help">

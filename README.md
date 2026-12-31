@@ -1,10 +1,10 @@
 <p align="right"><strong>한국어</strong> &nbsp;·&nbsp; <a href="README.en.md">English</a> &nbsp;·&nbsp; <a href="README.ja.md">日本語</a></p>
 
-# PhotoFrame Web 1.0.0
+# PhotoFrame Web 1.0.1
 
 설치 없이 사진에 프레임을 씌우고 카메라·렌즈·필름 정보를 담는 브라우저 편집기
 
-**[웹에서 바로 편집](https://jim361.github.io/PhotoFrame-Web/)** · [오프라인 HTML](https://github.com/jim361/PhotoFrame-Web/releases/download/release-1.0.0/PhotoFrame-Web-1.0.0.html) · [시작 화면](docs/assets/readme/web-start.png) · [프레임 배치 코드](src/frame-ui/solverCanvas.ts) · [빌드와 검증](docs/BUILD.md)
+**[웹에서 바로 편집](https://jim361.github.io/PhotoFrame-Web/)** · [오프라인 HTML](https://github.com/jim361/PhotoFrame-Web/releases/download/release-1.0.1/PhotoFrame-Web-1.0.1.html) · [시작 화면](docs/assets/readme/web-start.png) · [프레임 배치 코드](src/frame-ui/solverCanvas.ts) · [빌드와 검증](docs/BUILD.md)
 
 [![도쿄의 일몰에 흐린 배경을 적용하고 오른쪽에서 같은 사진으로 프레임을 비교하는 작업실](docs/assets/readme/web-editor.png)](docs/assets/readme/web-editor.png)
 

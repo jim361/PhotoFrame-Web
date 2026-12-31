@@ -30,9 +30,13 @@ export function FooterOverlay({ preview, crop, editing = true, showGuides, moveG
   const view = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; start: Point; element: Element; mark?: Mark } | undefined>(undefined);
   const [mark, setMark] = useState<Mark>();
-  const keyboard = useRef<{ preview: FooterPreview; element: Element; width: number; height: number; dx: number; dy: number }>(undefined);
-  useLayoutEffect(() => { if (preview) keyboard.current = undefined; }, [preview]);
+  const keyboard = useRef<{ preview: FooterPreview; element: Element; dx: number; dy: number }>(undefined);
   const selectedElement = preview?.elements.find(element => element.id === selected);
+  const lastSelected = useRef<Element>(undefined);
+  useLayoutEffect(() => { if (preview) keyboard.current = undefined; }, [preview]);
+  useLayoutEffect(() => {
+    if (preview) lastSelected.current = selectedElement;
+  }, [preview, selectedElement]);
   const selection = selected && preview ? footerSelectionGroup(preview, selected, moveGroup) : undefined;
   const moving = selection?.members;
   const region = preview?.region;
@@ -42,20 +46,20 @@ export function FooterOverlay({ preview, crop, editing = true, showGuides, moveG
   const separatePhoto = photoBounds && (['x', 'y', 'width', 'height'] as const)
     .some(key => !guideBounds || Math.abs(photoBounds[key] - guideBounds[key]) > 1e-8);
 
-  function place(element: Element, x: number, y: number, snap: boolean) {
-    if (!preview) return;
+  function pointerInFrame(event: PointerEvent<HTMLButtonElement>) {
     const frame = view.current!.getBoundingClientRect();
-    if (!frame.width || !frame.height) return;
-    return footerSelectionGroup(preview, element.id, moveGroup)?.move(
-      { x: x / frame.width, y: y / frame.height }, { x: snap ? 8 / frame.width : 0, y: snap ? 8 / frame.height : 0 });
+    // The strip can scroll between pointer events, even with pointer capture.
+    return { x: event.clientX - (frame.left ?? 0), y: event.clientY - (frame.top ?? 0),
+      width: frame.width, height: frame.height };
   }
 
   function down(event: PointerEvent<HTMLButtonElement>, element: Element) {
     if (!preview || !event.isPrimary || event.button !== 0 || drag.current) return;
     keyboard.current = undefined;
     event.stopPropagation();
+    event.currentTarget.focus?.({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { id: event.pointerId, start: { x: event.clientX, y: event.clientY }, element };
+    drag.current = { id: event.pointerId, start: pointerInFrame(event), element };
     select(element.id);
   }
 
@@ -63,9 +67,12 @@ export function FooterOverlay({ preview, crop, editing = true, showGuides, moveG
     const active = drag.current;
     if (!active || active.id !== event.pointerId) return;
     event.stopPropagation();
-    const x = event.clientX - active.start.x, y = event.clientY - active.start.y;
+    const point = pointerInFrame(event);
+    if (!preview || !point.width || !point.height) return;
+    const x = point.x - active.start.x, y = point.y - active.start.y;
     if (!active.mark && Math.hypot(x, y) < 3) return;
-    active.mark = place(active.element, x, y, true);
+    active.mark = footerSelectionGroup(preview, active.element.id, moveGroup)?.move(
+      { x: x / point.width, y: y / point.height }, { x: 8 / point.width, y: 8 / point.height });
     setMark(active.mark);
   }
 
@@ -75,28 +82,37 @@ export function FooterOverlay({ preview, crop, editing = true, showGuides, moveG
     event.stopPropagation();
     drag.current = undefined;
     setMark(undefined);
-    if (active.mark?.moved && event.type === 'pointerup') move(active.mark.positions);
+    if (event.type !== 'pointerup' || !preview) return;
+    event.currentTarget.focus?.({ preventScroll: true });
+    if (active.mark?.moved) {
+      // A commit can synchronously invalidate the capture. Seed the next key from the snapped drag first.
+      const { dx, dy, positions } = active.mark;
+      keyboard.current = { preview, element: active.element, dx, dy };
+      move(positions);
+    }
   }
 
   function nudge(event: KeyboardEvent<HTMLButtonElement>, element: Element) {
+    if ((event.ctrlKey || event.metaKey) && /^[zy]$/i.test(event.key)) keyboard.current = undefined;
     const direction: Record<string, Point> = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 },
       ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } };
     const delta = direction[event.key];
     if (!delta || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
     event.stopPropagation();
+    if (drag.current) return;
     select(element.id);
     const step = event.shiftKey ? 8 : 1;
     let run = keyboard.current;
     if (!run || run.element.id !== element.id) {
       if (!preview) return;
-      const { width, height } = view.current!.getBoundingClientRect();
-      if (!width || !height) return;
-      run = { preview, element, width, height, dx: 0, dy: 0 };
+      run = { preview, element, dx: 0, dy: 0 };
     }
+    const { width, height } = view.current!.getBoundingClientRect();
+    if (!width || !height) return;
     // Between rendered frames, accumulate from the last measured bounds, including clamping at an edge.
     const placement = footerSelectionGroup(run.preview, element.id, moveGroup)?.move({
-      x: run.dx + step * delta.x / run.width, y: run.dy + step * delta.y / run.height,
+      x: run.dx + step * delta.x / width, y: run.dy + step * delta.y / height,
     });
     if (!placement || Math.hypot(placement.dx - run.dx, placement.dy - run.dy) <= 1e-7) return;
     keyboard.current = { ...run, dx: placement.dx, dy: placement.dy };
@@ -104,7 +120,8 @@ export function FooterOverlay({ preview, crop, editing = true, showGuides, moveG
   }
 
   // The focused button retains its DOM identity while the new capture is pending.
-  const candidates = preview?.elements ?? (keyboard.current ? [keyboard.current.element] : []);
+  const pending = keyboard.current?.element ?? lastSelected.current;
+  const candidates = preview?.elements ?? (pending && pending.id === selected ? [pending] : []);
   const elements = crop ? candidates.filter(({ box }) => box.x < crop.x + crop.width && box.x + box.width > crop.x
     && box.y < crop.y + crop.height && box.y + box.height > crop.y) : candidates;
   // Project the whole frame behind the crop. Pointer deltas, snapping and groups stay in frame space.
@@ -119,7 +136,8 @@ export function FooterOverlay({ preview, crop, editing = true, showGuides, moveG
         y: preview.captureBlockBounds.y + (mark?.dy ?? 0) })} aria-hidden="true" />}
     {showGuides && separatePhoto && <div className="frame-footer-reference" data-guide="photo" style={rectStyle(photoBounds)} aria-hidden="true" />}
     {elements.map(element => <button key={element.id} type="button" className="frame-footer-hit"
-      data-frame-element={element.id} style={{ ...rectStyle(element.box), pointerEvents: preview ? undefined : 'none' }}
+      data-frame-element={element.id} data-frame-selected={preview && element.id === selected ? true : undefined}
+      style={{ ...rectStyle(element.box), pointerEvents: preview ? undefined : 'none' }}
       tabIndex={preview && !crop ? undefined : -1} onBlur={() => { keyboard.current = undefined; }}
       aria-pressed={element.id === selected || (!!moving && moving.includes(element))}
       aria-label={element.text ? `${footerElementLabels[element.id]} · ${element.text}` : footerElementLabels[element.id]}

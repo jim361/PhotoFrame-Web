@@ -1,10 +1,10 @@
 <p align="right"><a href="README.md">한국어</a> &nbsp;·&nbsp; <a href="README.en.md">English</a> &nbsp;·&nbsp; <strong>日本語</strong></p>
 
-# PhotoFrame Web 1.0.0
+# PhotoFrame Web 1.0.1
 
 ブラウザで写真にフレームを付け、撮影に使ったカメラ・レンズ・フィルムを記録できます。
 
-**[ブラウザで編集](https://jim361.github.io/PhotoFrame-Web/)** · [オフライン HTML](https://github.com/jim361/PhotoFrame-Web/releases/download/release-1.0.0/PhotoFrame-Web-1.0.0.html) · [スタート画面](docs/assets/readme/web-start.png) · [レイアウト処理](src/frame-ui/solverCanvas.ts) · [ビルドと検証](docs/BUILD.md)
+**[ブラウザで編集](https://jim361.github.io/PhotoFrame-Web/)** · [オフライン HTML](https://github.com/jim361/PhotoFrame-Web/releases/download/release-1.0.1/PhotoFrame-Web-1.0.1.html) · [スタート画面](docs/assets/readme/web-start.png) · [レイアウト処理](src/frame-ui/solverCanvas.ts) · [ビルドと検証](docs/BUILD.md)
 
 [![東京の夕景に背景ぼかしを適用し、右側で同じ写真のフレームを比較している画面](docs/assets/readme/web-editor.png)](docs/assets/readme/web-editor.png)
 

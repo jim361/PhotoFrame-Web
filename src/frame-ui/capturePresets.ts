@@ -1,5 +1,5 @@
-import { captureValues, hasCaptureValues, validCaptureValues } from './captureValues.ts';
-import type { CaptureValues } from './captureValues';
+import { captureValues, defaultCaptureValues, hasCaptureValues, validCaptureValues } from './captureValues.ts';
+import type { CaptureValueKey, CaptureValues } from './captureValues';
 import { parseMetadataInput } from './metadataOverrides.ts';
 import { designOptions } from './settings.ts';
 import type { DesignFrameSettings, DesignMetadata, InformationField } from './settings';
@@ -25,6 +25,14 @@ export function capturePresetDraft(edit: DesignFrameSettings, metadata?: DesignM
   const trimName = (value: unknown) => typeof value === 'string' ? value.trim() : '';
   const names = { camera: trimName(camera), lens: trimName(lens), filmName: trimName(filmName) };
   return { names, values };
+}
+
+export function presetValuesToSave(values: CaptureValues, extras: readonly CaptureValueKey[]): CaptureValues {
+  const selected = defaultCaptureValues(values);
+  for (const key of extras) {
+    if (values[key] !== undefined) Object.assign(selected, { [key]: values[key] });
+  }
+  return selected;
 }
 
 export function capturePresetPatch(edit: DesignFrameSettings, value: Names): Partial<DesignFrameSettings> {

@@ -1,12 +1,13 @@
-import { Zip, ZipPassThrough } from 'fflate';
+import { frameContrastWarning } from './frame-ui/frameContrast';
+import { prepareZipPart } from './zipPart';
 import { frameGeometry, loadImage, renderFrame } from './editor';
 import { frameOutputAppearance } from './frame-ui/frameOutputAppearance';
 import { checkFrameOutputExport, frameOutputPixels, frameRatios, validateFrameOutput } from './frame-ui/output';
 import type { FrameOutput } from './frame-ui/output';
 import { planDesignedFrame } from './frame-ui/renderer';
 import { usesFramePlan } from './frame-ui/settings';
+import { frameLogoId, missingLogo } from './frame-ui/brandCatalog';
 import { checkPhotoSize } from './imagePreflight';
-import { outputName } from './photos';
 import type { Photo } from './photos';
 
 export type FileOptions = { format: 'jpeg' | 'png'; quality: number; maxEdge?: number };
@@ -41,6 +42,8 @@ export function outputPhotos(photos: Photo[], outerRatio: string) {
 
 export async function measureOutput(photo: Photo, maxEdge: number | undefined, signal: AbortSignal) {
   const { width, height, edit, metadata } = photo;
+  const missing = missingLogo(frameLogoId(edit));
+  if (missing) throw new Error(missing + ' 로고 파일이 없습니다. 원래 PNG를 등록하거나 로고 선택을 해제하세요.');
   checkPhotoSize(width, height);
   const output = edit.frameOutput;
   checkFrameOutputExport(output, maxEdge);
@@ -54,7 +57,7 @@ export async function measureOutput(photo: Photo, maxEdge: number | undefined, s
     if (size.width < pixels.width || size.height < pixels.height)
       throw new Error('바깥 여백을 더하면 지정한 출력 크기가 줄어듭니다. 긴 변을 늘리거나 현재 프레임 비율을 선택하세요.');
   }
-  return { width: size.width, height: size.height, warning: plan?.solver?.warnings.join(' ') ?? '' };
+  return { width: size.width, height: size.height, warning: [...(plan?.solver?.warnings ?? []), frameContrastWarning(edit, metadata)].filter(Boolean).join(' ') };
 }
 
 // One outstanding decode / canvas at a time, including after a dialog change.
@@ -77,7 +80,7 @@ export function renderFile(photo: Photo, options: FileOptions, signal: AbortSign
           value => value?.type === type && value.size ? resolve(value) : reject(new Error('이미지 크기를 줄인 후 다시 시도해 주세요.')),
           type, options.quality / 100));
         signal.throwIfAborted();
-        return { blob, width: canvas.width, height: canvas.height, warning: warnings.join(' '),
+        return { blob, width: canvas.width, height: canvas.height, warning: [...warnings, frameContrastWarning(photo.edit, photo.metadata, capture)].filter(Boolean).join(' '),
           lines: capture.lines.map(line => line.text).join(' · ') };
       } finally { canvas.width = canvas.height = 0; }
     } finally { image.removeAttribute('src'); }
@@ -101,34 +104,7 @@ export function download(blob: Blob, name: string) {
   }
 }
 
-export async function makeZip(photos: Photo[], options: FileOptions, signal: AbortSignal,
-  progress: (completed: number) => void) {
-  const parts: Blob[] = [];
-  let total = 0;
-  const zip = new Zip((error, data) => {
-    if (error) throw error;
-    parts.push(new Blob([data as Uint8Array<ArrayBuffer>]));
-  });
-  try {
-    for (const [index, photo] of photos.entries()) {
-      const { blob } = await renderFile(photo, options, signal);
-      total += blob.size;
-      if (total > 256 * 1024 * 1024) throw new Error('ZIP에 담을 사진이 256MiB를 넘습니다. 사진 수나 출력 크기를 줄여 주세요.');
-      const file = new ZipPassThrough(String(index + 1).padStart(3, '0') + '-' + outputName(photo.name, options.format));
-      zip.add(file);
-      // Avoid holding both the entire set of inputs and a second archive buffer.
-      const chunk = 1024 * 1024;
-      for (let start = 0; start < blob.size; start += chunk) {
-        const data = await blob.slice(start, start + chunk).arrayBuffer();
-        signal.throwIfAborted();
-        file.push(new Uint8Array(data), start + chunk >= blob.size);
-      }
-      progress(index + 1);
-    }
-    // Yield after the final image so queued cancellation wins over download.
-    await new Promise<void>(resolve => window.setTimeout(resolve, 0));
-    signal.throwIfAborted();
-    zip.end();
-    return new Blob(parts, { type: 'application/zip' });
-  } finally { zip.terminate(); }
+export function makeZip(photos: Photo[], options: FileOptions, signal: AbortSignal,
+  progress: (completed: number, bytes: number) => void, start = 0) {
+  return prepareZipPart(photos, options.format, start, photo => renderFile(photo, options, signal), signal, progress);
 }
